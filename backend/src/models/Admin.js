@@ -1,0 +1,9 @@
+import User from './User.js';
+import mongoose from 'mongoose';
+
+const adminSchema = new mongoose.Schema({
+  permissions: [String], // e.g., ['manage_users', 'view_reports']
+  staffId: String
+});
+
+export default User.discriminator('ADMIN', adminSchema);
