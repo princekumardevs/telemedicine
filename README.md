@@ -23,7 +23,7 @@ The platform enables **free, secure, and accessible telemedicine consultations**
 
 ### 👩‍⚕️ Patient Side
 
-* **User Registration & Login** (phone/email + OTP/password)
+* **User Registration & Login** (phone + OTP)
 * **Profile Management (basic)** — demographics and contact info
 * **Symptom Check** (simple form-based Q\&A)
 * **Suggested Doctors / Specialities** based on entered symptoms (rule-based mapping)
