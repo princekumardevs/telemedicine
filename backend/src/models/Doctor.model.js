@@ -1,4 +1,4 @@
-import User from './User.js';
+import{ User }from './User.model.js';
 import mongoose from 'mongoose';
 
 const doctorSchema = new mongoose.Schema({
@@ -12,4 +12,4 @@ const doctorSchema = new mongoose.Schema({
   verified: { type: Boolean, default: false }
 });
 
-export default User.discriminator('DOCTOR', doctorSchema);
+export const Doctor = User.discriminator('Doctor',doctorSchema)

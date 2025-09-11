@@ -1,5 +1,5 @@
-import User from '../models/User.js';
-import Otp from '../models/Otp.js';
+import {User} from '../models/User.model.js';
+import {Otp} from '../models/Otp.model.js';
 import { generateOTP } from '../services/otp.service.js';
 import { sendSMS } from '../services/sms.service.js';
 import jwt from 'jsonwebtoken';

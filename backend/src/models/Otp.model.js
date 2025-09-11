@@ -5,5 +5,5 @@ const otpSchema = new mongoose.Schema({
   otp: { type: String, required: true },
   expires: { type: Date, required: true },
 });
+export const Otp = mongoose.model('Otp',otpSchema)
 
-export default mongoose.model('Otp', otpSchema);

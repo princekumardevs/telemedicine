@@ -9,4 +9,4 @@ const userSchema = new mongoose.Schema({
   role: { type: String, enum: ['PATIENT', 'DOCTOR', 'ADMIN'], required: true },
 }, { discriminatorKey: 'role', timestamps: true });
 
-export default mongoose.model('User', userSchema);
+export const User = mongoose.model('User', userSchema)

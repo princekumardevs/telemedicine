@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { sendOtp, verifyOtp } from '../controllers/auth.controller.js';
 
-const router = Router();
+const authRoutes = Router();
 
-router.post('/send-otp', sendOtp);
-router.post('/verify-otp', verifyOtp);
+authRoutes.post('/send-otp', sendOtp);
+authRoutes.post('/verify-otp', verifyOtp);
 
-export default router;
+export default authRoutes;

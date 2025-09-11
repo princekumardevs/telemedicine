@@ -1,4 +1,4 @@
-import User from './User.js';
+import {User} from './User.model.js';
 import mongoose from 'mongoose';
 
 const patientSchema = new mongoose.Schema({
@@ -18,5 +18,4 @@ const patientSchema = new mongoose.Schema({
     relation: String,
   },
 });
-
-export default User.discriminator('PATIENT', patientSchema);
+export const Patient = User.discriminator('Patient',patientSchema)

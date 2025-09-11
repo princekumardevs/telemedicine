@@ -1,4 +1,4 @@
-import User from './User.js';
+import {User} from './User.js';
 import mongoose from 'mongoose';
 
 const adminSchema = new mongoose.Schema({
@@ -6,4 +6,5 @@ const adminSchema = new mongoose.Schema({
   staffId: String
 });
 
-export default User.discriminator('ADMIN', adminSchema);
+export const Admin = User.discriminator('Admin',adminSchema)
+
