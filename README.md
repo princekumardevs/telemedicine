@@ -11,7 +11,7 @@ The platform enables **free, secure, and accessible telemedicine consultations**
 ### 🎯 Goals
 
 * Provide accessible healthcare without financial barriers (no payments).
-* Enable secure 1:1 video consultations between doctors and patients.
+* Enable secure 1:1 video consultations between doctors and patients. 
 * Maintain patient records (basic EHR, prescriptions, notes).
 * Ensure government-level compliance and data privacy.
 * Support admin oversight for managing doctors, patients, and system usage.
@@ -23,9 +23,9 @@ The platform enables **free, secure, and accessible telemedicine consultations**
 
 ### 👩‍⚕️ Patient Side
 
-* **User Registration & Login** (phone + OTP)
-* **Profile Management (basic)** — demographics and contact info
-* **Symptom Check** (simple form-based Q\&A)
+* **User Registration & Login** (phone + OTP) -> DONE✅
+* **Profile Management (basic)** — demographics and contact info -> DONE✅
+* **Symptom Check** (simple form-based Q\&A) -> not fully
 * **Suggested Doctors / Specialities** based on entered symptoms (rule-based mapping)
 * **Doctor Search** (by name, speciality, availability)
 * **Appointment Booking & Scheduling** (select doctor, time slot, reminders)
@@ -39,7 +39,7 @@ The platform enables **free, secure, and accessible telemedicine consultations**
 
 ### 👨‍⚕️ Doctor Side
 
-* **Doctor Dashboard** (appointments, patient queue)
+* **Doctor Dashboard** (appointments, patient queue) 
 * **Set Availability** (consultation time slots)
 * **1:1 Video/Audio Call** with patients
 * **Write & Share E-Prescriptions** (auto-PDF, stored in EHR)
