@@ -6,5 +6,5 @@ const adminSchema = new mongoose.Schema({
   staffId: String
 });
 
-export const Admin = User.discriminator('Admin',adminSchema)
+export const Admin = User.discriminator('ADMIN',adminSchema)
 

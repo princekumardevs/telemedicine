@@ -10,7 +10,7 @@ export const registerDoctor = async (req, res) => {
       gender,
       dob,
       email,
-      specialization,
+      speciality,
       qualifications,
       experience,
       licenseNumber,
@@ -35,7 +35,7 @@ export const registerDoctor = async (req, res) => {
       gender,
       dob,
       email,
-      specialization,
+      speciality,
       qualifications,
       experience,
       licenseNumber,
@@ -52,5 +52,22 @@ export const registerDoctor = async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: 'Registration failed.', details: err.message });
+  }
+};
+
+// GET /api/doctors?speciality=...&name=...&verified=true
+export const searchDoctors = async (req, res) => {
+  try {
+    const { speciality, name, verified } = req.query;
+    const filter = {};
+
+    if (speciality) filter.speciality = new RegExp(speciality, 'i');
+    if (name) filter.name = new RegExp(name, 'i');
+    if (verified !== undefined) filter.verified = verified === 'true';
+
+    const doctors = await Doctor.find(filter);
+    res.json({ doctors });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to search doctors', details: err.message });
   }
 };
