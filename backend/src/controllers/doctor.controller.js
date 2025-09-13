@@ -3,7 +3,6 @@ import {Doctor} from '../models/Doctor.model.js';
 // Doctor registration (no self-verification!)
 export const registerDoctor = async (req, res) => {
   try {
-    // Only required fields here, add more as needed
     const {
       phone,
       name,
@@ -15,11 +14,13 @@ export const registerDoctor = async (req, res) => {
       experience,
       licenseNumber,
       clinic,
-      timings,
       bio,
+      profilePicture,         // new, optional
+      availability           // array of { day, startTime, endTime }
+      // status is NOT accepted from frontend!
     } = req.body;
 
-    // Check phone, license uniqueness
+    // Check required fields
     if (!phone || !licenseNumber) {
       return res.status(400).json({ error: 'Phone and license number are required.' });
     }
@@ -28,8 +29,8 @@ export const registerDoctor = async (req, res) => {
       return res.status(409).json({ error: 'A doctor with this phone or license already exists.' });
     }
 
-    // Create doctor (role and verified forced by backend)
-    const doctor = await Doctor.create({
+    // Build doctor data
+    const doctorData = {
       phone,
       name,
       gender,
@@ -40,11 +41,15 @@ export const registerDoctor = async (req, res) => {
       experience,
       licenseNumber,
       clinic,
-      timings,
       bio,
-      role: 'DOCTOR',
-      verified: false, // default, cannot be set from frontend
-    });
+      profilePicture,        // optional
+      availability,          // optional
+      role: 'DOCTOR',        // forced
+      verified: false,       // always false at registration
+      status: 'offline'      // forced: cannot be set on registration, always offline
+    };
+
+    const doctor = await Doctor.create(doctorData);
 
     res.status(201).json({
       message: 'Doctor registered. Awaiting admin verification.',
