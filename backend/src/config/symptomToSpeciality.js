@@ -1,8 +1,15 @@
 export const symptomToSpeciality = {
   'fever': ['General Medicine'],
-  'chest pain': ['Cardiology'],
-  'rash': ['Dermatology'],
+  'chest_pain': ['Cardiology'],
+  'skin_rash': ['Dermatology'],
   'headache': ['Neurology'],
   'cough': ['Pulmonology', 'General Medicine'],
-  // ...add more as needed
+  'sore_throat': ['ENT', 'General Medicine'],
+  'shortness_breath': ['Pulmonology', 'Cardiology'],
+  'stomach_pain': ['Gastroenterology'],
+  'nausea': ['Gastroenterology'],
+  'dizziness': ['Neurology', 'General Medicine'],
+  'fatigue': ['General Medicine'],
+  'joint_pain': ['Orthopedics', 'Rheumatology'],
+  // add more as needed, using IDs from the frontend
 };

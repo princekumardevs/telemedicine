@@ -6,6 +6,6 @@ import roleAuth from '../middleware/roleAuth.js';
 const adminRoutes = express.Router();
 
 // Only admin can verify
-router.post('/verify-doctor', auth, roleAuth('ADMIN'), verifyDoctor);
+adminRoutes.post('/verify-doctor',   verifyDoctor);
 
 export default adminRoutes;

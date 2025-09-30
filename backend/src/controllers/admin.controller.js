@@ -1,4 +1,4 @@
-import Doctor from '../models/Doctor.js';
+import {Doctor} from '../models/Doctor.model.js';
 
 // Only admin can verify doctor
 export const verifyDoctor = async (req, res) => {

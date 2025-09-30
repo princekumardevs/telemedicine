@@ -34,7 +34,7 @@ export const updateProfile = async (req, res) => {
       allowedFields = ['name', 'gender', 'dob', 'email', 'healthRecords', 'history', 'allergies', 'bloodGroup', 'emergencyContact'];
     } else if (role === 'DOCTOR') {
       Model = Doctor;
-      allowedFields = ['name', 'gender', 'dob', 'email', 'specialization', 'qualifications', 'experience', 'licenseNumber', 'clinic', 'timings', 'bio'];
+      allowedFields = ['name', 'gender', 'dob', 'email', 'speciality', 'qualifications', 'experience', 'licenseNumber', 'availability', 'bio','profilePicture'];
     } else {
       return res.status(403).json({ error: 'Profile update only for patient/doctor' });
     }

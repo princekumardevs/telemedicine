@@ -13,7 +13,6 @@ export const registerDoctor = async (req, res) => {
       qualifications,
       experience,
       licenseNumber,
-      clinic,
       bio,
       profilePicture,         // new, optional
       availability           // array of { day, startTime, endTime }
@@ -40,7 +39,6 @@ export const registerDoctor = async (req, res) => {
       qualifications,
       experience,
       licenseNumber,
-      clinic,
       bio,
       profilePicture,        // optional
       availability,          // optional
@@ -74,5 +72,42 @@ export const searchDoctors = async (req, res) => {
     res.json({ doctors });
   } catch (err) {
     res.status(500).json({ error: 'Failed to search doctors', details: err.message });
+  }
+};
+
+export const getAllDoctors = async (req, res) => {
+  try {
+    // Only return verified doctors
+    const doctors = await Doctor.find({ verified: true });
+
+    // Format the response for frontend compatibility
+    const formattedDoctors = doctors.map((d) => ({
+      id: d._id,
+      name: d.name,
+      speciality: d.speciality,
+      experience: d.experience,
+      rating: d.rating || 4.5, // fallback if missing
+      status: d.status,
+      nextAvailable: "Check schedule", // You can enhance this with real logic
+      languages: d.languages || ["English"],
+      verified: d.verified,
+      location: d.location || "",
+      profilePicture: d.profilePicture,
+    }));
+
+    res.status(200).json({ doctors: formattedDoctors });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch doctors", details: err.message });
+  }
+};
+export const getDoctorById = async (req, res) => {
+  try {
+    const doctor = await Doctor.findById(req.params.id);
+    if (!doctor) {
+      return res.status(404).json({ error: "Doctor not found" });
+    }
+    res.json({ doctor });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch doctor", details: err.message });
   }
 };

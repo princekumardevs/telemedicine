@@ -7,7 +7,7 @@ export const bookAppointment = async (req, res) => {
     if (!doctor || !patient || !datetime) {
       return res.status(400).json({ error: 'Doctor, patient, and datetime are required.' });
     }
-    // Optional: Check for overlapping appointments here
+    // status will automatically default to 'scheduled' per schema
     const appointment = await Appointment.create({ doctor, patient, datetime });
     res.status(201).json(appointment);
   } catch (err) {
@@ -36,6 +36,7 @@ export const updateAppointmentStatus = async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
+    // Only allow valid statuses as per model (but exclude 'upcoming' for manual update)
     if (!['completed', 'cancelled', 'no-show'].includes(status)) {
       return res.status(400).json({ error: 'Invalid status.' });
     }
