@@ -21,6 +21,11 @@ function clearLoginError() {
   loginError.classList.add('hidden');
 }
 
+function showBanner(msg) {
+  dashBanner.textContent = msg;
+  dashBanner.classList.remove('hidden');
+}
+
 function getToken() {
   return localStorage.getItem('adminToken');
 }
@@ -100,7 +105,7 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
       b.className = 'tab-btn px-4 py-2 rounded-md text-sm font-medium bg-white border';
     });
     btn.className = 'tab-btn px-4 py-2 rounded-md text-sm font-medium bg-blue-900 text-white';
-    ['doctors', 'patients', 'appointments'].forEach((t) => {
+    ['doctors', 'patients', 'appointments', 'csc'].forEach((t) => {
       document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
     });
   });
@@ -112,24 +117,72 @@ async function toggleVerify(doctorId, verified) {
       method: 'POST',
       body: JSON.stringify({ doctorId, verified }),
     });
-    dashBanner.textContent = res.message;
-    dashBanner.classList.remove('hidden');
+    showBanner(res.message);
     await loadDashboardData();
   } catch (err) {
-    dashBanner.textContent = err.message;
-    dashBanner.classList.remove('hidden');
+    showBanner(err.message);
+  }
+}
+
+async function toggleAccountActive(userId, active) {
+  try {
+    const res = await apiFetch(`/admin/users/${userId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ active }),
+    });
+    showBanner(res.message);
+    await loadDashboardData();
+  } catch (err) {
+    showBanner(err.message);
+  }
+}
+
+async function deleteCsc(id) {
+  try {
+    const res = await apiFetch(`/csc/${id}`, { method: 'DELETE' });
+    showBanner(res.message);
+    await loadDashboardData();
+  } catch (err) {
+    showBanner(err.message);
   }
 }
 
 window.toggleVerify = toggleVerify;
+window.toggleAccountActive = toggleAccountActive;
+window.deleteCsc = deleteCsc;
+
+document.getElementById('addCscForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await apiFetch('/csc', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: document.getElementById('cscName').value.trim(),
+        phone: document.getElementById('cscPhone').value.trim(),
+        pincode: document.getElementById('cscPincode').value.trim(),
+        address: document.getElementById('cscAddress').value.trim(),
+        state: document.getElementById('cscState').value.trim(),
+        lat: Number(document.getElementById('cscLat').value),
+        lng: Number(document.getElementById('cscLng').value),
+        openHours: document.getElementById('cscHours').value.trim() || '9:00 AM - 6:00 PM',
+      }),
+    });
+    e.target.reset();
+    showBanner('CSC center added.');
+    await loadDashboardData();
+  } catch (err) {
+    showBanner(err.message);
+  }
+});
 
 async function loadDashboardData() {
   try {
-    const [analytics, docsData, patientsData, aptsData] = await Promise.all([
+    const [analytics, docsData, patientsData, aptsData, cscData] = await Promise.all([
       apiFetch('/admin/analytics'),
       apiFetch('/admin/doctors'),
       apiFetch('/admin/patients'),
       apiFetch('/admin/appointments'),
+      apiFetch('/csc'),
     ]);
 
     document.getElementById('statDoctors').textContent = analytics.doctors.total;
@@ -143,9 +196,11 @@ async function loadDashboardData() {
     document.getElementById('statUptime').textContent = `Uptime: ${analytics.system.uptimeSeconds}s`;
 
     const doctorsBody = document.getElementById('doctorsBody');
-    doctorsBody.innerHTML = (docsData.doctors || [])
-      .map(
-        (d) => `
+    doctorsBody.innerHTML =
+      (docsData.doctors || [])
+        .map((d) => {
+          const isActive = d.active !== false;
+          return `
         <tr>
           <td class="p-3 font-medium">${d.name || '—'}</td>
           <td class="p-3">${d.speciality || '—'}</td>
@@ -157,46 +212,91 @@ async function loadDashboardData() {
             }">${d.verified ? 'Verified' : 'Pending'}</span>
           </td>
           <td class="p-3">
+            <span class="px-2 py-1 rounded text-xs font-medium ${
+              isActive ? 'bg-blue-100 text-blue-800' : 'bg-red-100 text-red-800'
+            }">${isActive ? 'Active' : 'Suspended'}</span>
+          </td>
+          <td class="p-3 flex flex-wrap gap-2">
             <button onclick="toggleVerify('${d._id}', ${!d.verified})"
               class="px-3 py-1 rounded text-xs font-medium ${
-                d.verified ? 'border border-red-300 text-red-700 hover:bg-red-50' : 'bg-green-600 text-white hover:bg-green-700'
+                d.verified ? 'border border-orange-300 text-orange-700 hover:bg-orange-50' : 'bg-green-600 text-white hover:bg-green-700'
               }">
               ${d.verified ? 'Revoke' : 'Verify Doctor'}
             </button>
+            <button onclick="toggleAccountActive('${d._id}', ${!isActive})"
+              class="px-3 py-1 rounded text-xs font-medium border ${
+                isActive ? 'border-red-300 text-red-700 hover:bg-red-50' : 'border-blue-300 text-blue-700 hover:bg-blue-50'
+              }">
+              ${isActive ? 'Suspend' : 'Activate'}
+            </button>
           </td>
-        </tr>`,
-      )
-      .join('') || '<tr><td colspan="6" class="p-6 text-center text-slate-500">No doctors registered yet.</td></tr>';
+        </tr>`;
+        })
+        .join('') || '<tr><td colspan="7" class="p-6 text-center text-slate-500">No doctors registered yet.</td></tr>';
 
     const patientsBody = document.getElementById('patientsBody');
-    patientsBody.innerHTML = (patientsData.patients || [])
-      .map(
-        (p) => `
+    patientsBody.innerHTML =
+      (patientsData.patients || [])
+        .map((p) => {
+          const isActive = p.active !== false;
+          return `
         <tr>
           <td class="p-3 font-medium">${p.name || 'Unnamed Patient'}</td>
           <td class="p-3">${p.phone || '—'}</td>
           <td class="p-3 capitalize">${p.gender || '—'}</td>
           <td class="p-3">${p.bloodGroup || '—'}</td>
-          <td class="p-3">${p.createdAt ? new Date(p.createdAt).toLocaleDateString('en-IN') : '—'}</td>
-        </tr>`,
-      )
-      .join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-500">No patients registered yet.</td></tr>';
+          <td class="p-3">
+            <span class="px-2 py-1 rounded text-xs font-medium ${
+              isActive ? 'bg-blue-100 text-blue-800' : 'bg-red-100 text-red-800'
+            }">${isActive ? 'Active' : 'Suspended'}</span>
+          </td>
+          <td class="p-3">
+            <button onclick="toggleAccountActive('${p._id}', ${!isActive})"
+              class="px-3 py-1 rounded text-xs font-medium border ${
+                isActive ? 'border-red-300 text-red-700 hover:bg-red-50' : 'border-blue-300 text-blue-700 hover:bg-blue-50'
+              }">
+              ${isActive ? 'Suspend' : 'Activate'}
+            </button>
+          </td>
+        </tr>`;
+        })
+        .join('') || '<tr><td colspan="6" class="p-6 text-center text-slate-500">No patients registered yet.</td></tr>';
 
     const appointmentsBody = document.getElementById('appointmentsBody');
-    appointmentsBody.innerHTML = (aptsData.appointments || [])
-      .map(
-        (a) => `
+    appointmentsBody.innerHTML =
+      (aptsData.appointments || [])
+        .map(
+          (a) => `
         <tr>
           <td class="p-3">${a.patient?.name || a.patient?.phone || 'Patient'}</td>
           <td class="p-3">${a.doctor?.name || 'Doctor'} (${a.doctor?.speciality || ''})</td>
           <td class="p-3">${a.datetime ? new Date(a.datetime).toLocaleString('en-IN') : '—'}</td>
           <td class="p-3 capitalize">${a.status || '—'}</td>
         </tr>`,
-      )
-      .join('') || '<tr><td colspan="4" class="p-6 text-center text-slate-500">No appointments yet.</td></tr>';
+        )
+        .join('') || '<tr><td colspan="4" class="p-6 text-center text-slate-500">No appointments yet.</td></tr>';
+
+    const cscBody = document.getElementById('cscBody');
+    cscBody.innerHTML =
+      (cscData.centers || [])
+        .map(
+          (c) => `
+        <tr>
+          <td class="p-3 font-medium">${c.name}</td>
+          <td class="p-3">${c.address}</td>
+          <td class="p-3">${c.pincode}</td>
+          <td class="p-3">${c.phone}</td>
+          <td class="p-3">
+            <button onclick="deleteCsc('${c.id}')"
+              class="px-3 py-1 rounded text-xs font-medium border border-red-300 text-red-700 hover:bg-red-50">
+              Delete
+            </button>
+          </td>
+        </tr>`,
+        )
+        .join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-500">No CSC centers found.</td></tr>';
   } catch (err) {
-    dashBanner.textContent = err.message;
-    dashBanner.classList.remove('hidden');
+    showBanner(err.message);
   }
 }
 

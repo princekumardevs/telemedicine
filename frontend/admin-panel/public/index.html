@@ -87,10 +87,11 @@
       </div>
 
       <!-- Tabs -->
-      <div class="flex gap-2 border-b pb-2">
+      <div class="flex flex-wrap gap-2 border-b pb-2">
         <button data-tab="doctors" class="tab-btn px-4 py-2 rounded-md text-sm font-medium bg-blue-900 text-white">Doctors Verification</button>
         <button data-tab="patients" class="tab-btn px-4 py-2 rounded-md text-sm font-medium bg-white border">Patients</button>
         <button data-tab="appointments" class="tab-btn px-4 py-2 rounded-md text-sm font-medium bg-white border">Appointments</button>
+        <button data-tab="csc" class="tab-btn px-4 py-2 rounded-md text-sm font-medium bg-white border">CSC Centers</button>
       </div>
 
       <div id="tab-doctors" class="bg-white rounded-xl border shadow-sm overflow-x-auto">
@@ -101,8 +102,9 @@
               <th class="p-3">Speciality</th>
               <th class="p-3">License #</th>
               <th class="p-3">Phone</th>
-              <th class="p-3">Status</th>
-              <th class="p-3">Action</th>
+              <th class="p-3">Verification</th>
+              <th class="p-3">Account</th>
+              <th class="p-3">Actions</th>
             </tr>
           </thead>
           <tbody id="doctorsBody" class="divide-y"></tbody>
@@ -117,7 +119,8 @@
               <th class="p-3">Phone</th>
               <th class="p-3">Gender</th>
               <th class="p-3">Blood Group</th>
-              <th class="p-3">Joined</th>
+              <th class="p-3">Account</th>
+              <th class="p-3">Action</th>
             </tr>
           </thead>
           <tbody id="patientsBody" class="divide-y"></tbody>
@@ -136,6 +139,40 @@
           </thead>
           <tbody id="appointmentsBody" class="divide-y"></tbody>
         </table>
+      </div>
+
+      <div id="tab-csc" class="hidden space-y-6">
+        <form id="addCscForm" class="bg-white rounded-xl border shadow-sm p-5 space-y-4">
+          <h3 class="text-base font-bold text-blue-900">Add New CSC Center</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <input id="cscName" type="text" placeholder="Center Name *" required class="border rounded px-3 py-2 text-sm" />
+            <input id="cscPhone" type="text" placeholder="Phone (+91-...) *" required class="border rounded px-3 py-2 text-sm" />
+            <input id="cscPincode" type="text" placeholder="PIN Code *" required class="border rounded px-3 py-2 text-sm" />
+            <input id="cscAddress" type="text" placeholder="Address *" required class="border rounded px-3 py-2 text-sm sm:col-span-2" />
+            <input id="cscState" type="text" placeholder="State" class="border rounded px-3 py-2 text-sm" />
+            <input id="cscLat" type="number" step="any" placeholder="Latitude (e.g. 28.6139) *" required class="border rounded px-3 py-2 text-sm" />
+            <input id="cscLng" type="number" step="any" placeholder="Longitude (e.g. 77.2090) *" required class="border rounded px-3 py-2 text-sm" />
+            <input id="cscHours" type="text" placeholder="Hours (9:00 AM - 6:00 PM)" class="border rounded px-3 py-2 text-sm" />
+          </div>
+          <button type="submit" class="px-4 py-2 bg-orange-500 text-white rounded-md text-sm font-medium hover:bg-orange-600">
+            Add CSC Center
+          </button>
+        </form>
+
+        <div class="bg-white rounded-xl border shadow-sm overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-100 text-slate-700">
+              <tr>
+                <th class="p-3">Center Name</th>
+                <th class="p-3">Address</th>
+                <th class="p-3">PIN</th>
+                <th class="p-3">Phone</th>
+                <th class="p-3">Action</th>
+              </tr>
+            </thead>
+            <tbody id="cscBody" class="divide-y"></tbody>
+          </table>
+        </div>
       </div>
     </section>
   </main>
