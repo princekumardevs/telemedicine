@@ -1,4 +1,5 @@
 import { User } from '../models/User.model.js';
+import { Patient } from '../models/Patient.model.js';
 import { Otp } from '../models/Otp.model.js';
 import { generateOTP } from '../services/otp.service.js';
 import { sendSMS } from '../services/sms.service.js';
@@ -50,7 +51,7 @@ export const verifyOtp = async (req, res) => {
 
     let user = await User.findOne({ phone: { $in: candidates } });
     if (!user) {
-      user = await User.create({ phone, role: 'PATIENT' });
+      user = await Patient.create({ phone, role: 'PATIENT' });
     } else if (user.role !== 'PATIENT') {
       return res.status(403).json({
         error: `This phone number is registered as ${user.role.toLowerCase()}. Please use the appropriate portal.`,

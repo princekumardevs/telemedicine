@@ -67,11 +67,22 @@ export const updateProfile = async (req, res) => {
     }
 
     const filtered = filterFields(req.body, allowedFields);
-    if (Object.keys(filtered).length === 0) {
+    const unsetFields = {};
+    if (filtered.email === '' || filtered.email === null) {
+      delete filtered.email;
+      unsetFields.email = 1;
+    }
+
+    if (Object.keys(filtered).length === 0 && Object.keys(unsetFields).length === 0) {
       return res.status(400).json({ error: 'No valid fields provided for update' });
     }
 
-    const updated = await Model.findByIdAndUpdate(_id, filtered, {
+    const updateDoc =
+      Object.keys(unsetFields).length > 0
+        ? { ...(Object.keys(filtered).length > 0 ? { $set: filtered } : {}), $unset: unsetFields }
+        : filtered;
+
+    const updated = await Model.findByIdAndUpdate(_id, updateDoc, {
       new: true,
       runValidators: true,
     }).select('-__v');
