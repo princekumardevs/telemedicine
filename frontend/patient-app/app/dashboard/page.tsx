@@ -41,6 +41,8 @@ export default function DashboardPage() {
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [loading, setLoading] = useState(true)
   const [banner, setBanner] = useState<string | null>(null)
+  const [rescheduleId, setRescheduleId] = useState<string | null>(null)
+  const [rescheduleDatetime, setRescheduleDatetime] = useState("")
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -107,6 +109,43 @@ export default function DashboardPage() {
           prev.map((apt) => (apt._id === appointmentId ? { ...apt, status: "cancelled" } : apt)),
         )
         setBanner("Appointment cancelled.")
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const handleRescheduleAppointment = async (appointmentId: string) => {
+    if (!rescheduleDatetime) return
+    try {
+      const token = localStorage.getItem("authToken")
+      const iso = new Date(rescheduleDatetime).toISOString()
+      const res = await fetch(`${API_BASE_URL}/appointments/${appointmentId}/reschedule`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ datetime: iso }),
+      })
+      if (res.ok) {
+        const dt = new Date(iso)
+        setAppointments((prev) =>
+          prev.map((apt) =>
+            apt._id === appointmentId
+              ? {
+                  ...apt,
+                  datetime: iso,
+                  date: dt.toISOString().slice(0, 10),
+                  time: dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                  status: "upcoming",
+                }
+              : apt,
+          ),
+        )
+        setRescheduleId(null)
+        setRescheduleDatetime("")
+        setBanner("Appointment rescheduled.")
       }
     } catch {
       // ignore
@@ -244,21 +283,51 @@ export default function DashboardPage() {
                               </div>
                             </div>
                           </div>
-                          <div className="flex space-x-2">
-                            <Link href={appointment.joinUrl || `/consult/${appointment._id}`}>
-                              <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white">
-                                <Video className="w-4 h-4 mr-1" />
-                                Join
+                          <div className="flex flex-col items-end gap-2">
+                            <div className="flex space-x-2">
+                              <Link href={appointment.joinUrl || `/consult/${appointment._id}`}>
+                                <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white">
+                                  <Video className="w-4 h-4 mr-1" />
+                                  Join
+                                </Button>
+                              </Link>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setRescheduleId(rescheduleId === appointment._id ? null : appointment._id)
+                                  setRescheduleDatetime("")
+                                }}
+                                className="border-blue-300 text-blue-900 bg-transparent hover:bg-blue-100"
+                              >
+                                Reschedule
                               </Button>
-                            </Link>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleCancelAppointment(appointment._id)}
-                              className="border-red-300 text-red-700 bg-transparent hover:bg-red-50"
-                            >
-                              Cancel
-                            </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleCancelAppointment(appointment._id)}
+                                className="border-red-300 text-red-700 bg-transparent hover:bg-red-50"
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                            {rescheduleId === appointment._id && (
+                              <div className="flex items-center gap-2 mt-1">
+                                <input
+                                  type="datetime-local"
+                                  value={rescheduleDatetime}
+                                  onChange={(e) => setRescheduleDatetime(e.target.value)}
+                                  className="border rounded px-2 py-1 text-xs bg-white"
+                                />
+                                <Button
+                                  size="sm"
+                                  onClick={() => handleRescheduleAppointment(appointment._id)}
+                                  className="bg-orange-500 hover:bg-orange-600 text-white"
+                                >
+                                  Save
+                                </Button>
+                              </div>
+                            )}
                           </div>
                         </div>
                       ))}
