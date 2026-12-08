@@ -53,6 +53,7 @@ function ConsultationContent() {
   const { token, doctor } = useAuth()
 
   const [consultation, setConsultation] = useState<any>(null)
+  const [patientRecords, setPatientRecords] = useState<any[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [consentGiven, setConsentGiven] = useState(false)
 
@@ -99,6 +100,14 @@ function ConsultationContent() {
         }
         const data = await res.json()
         setConsultation(data)
+        if (data.patientId) {
+          fetch(`${API_URL}/records?patientId=${data.patientId}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+            .then((r) => (r.ok ? r.json() : { records: [] }))
+            .then((recData) => setPatientRecords(recData.records || []))
+            .catch(() => {})
+        }
         if (Array.isArray(data.messages)) {
           setChatMessages(
             data.messages.map((m: any, idx: number) => ({
@@ -627,6 +636,29 @@ function ConsultationContent() {
                 <div>
                   <Label className="text-muted-foreground">{"Medical History"}</Label>
                   <p>{patientDetails?.history?.length ? patientDetails.history.join(", ") : "None reported"}</p>
+                </div>
+                <div className="pt-2 border-t">
+                  <Label className="text-muted-foreground">{"Uploaded Medical Records"}</Label>
+                  {patientRecords.length === 0 ? (
+                    <p className="text-xs text-muted-foreground mt-1">{"No records uploaded."}</p>
+                  ) : (
+                    <div className="space-y-2 mt-2 max-h-40 overflow-y-auto">
+                      {patientRecords.map((rec: any) => (
+                        <div key={rec._id} className="flex items-center justify-between border rounded p-2 text-xs">
+                          <span className="truncate font-medium pr-2">{rec.title || rec.fileName}</span>
+                          {rec.fileData && (
+                            <a
+                              href={rec.fileData}
+                              download={rec.fileName || rec.title}
+                              className="text-primary hover:underline shrink-0"
+                            >
+                              {"Download"}
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </TabsContent>
 

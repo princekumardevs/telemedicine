@@ -1,11 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Menu, X, Globe, LogOut, User, Settings } from "lucide-react"
+import { Bell, Menu, X, Globe, LogOut, User, Settings } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,13 +15,70 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useAuth } from "@/components/auth-context"
 import { useLanguage, LANGUAGE_LABELS, type AppLanguage } from "@/components/language-context"
+import { API_URL } from "@/lib/api"
+
+interface NotificationItem {
+  _id: string
+  title: string
+  message: string
+  read: boolean
+  link?: string
+  createdAt: string
+}
 
 export function Header() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+  const [notifications, setNotifications] = useState<NotificationItem[]>([])
+  const [unreadCount, setUnreadCount] = useState(0)
   const pathname = usePathname()
   const router = useRouter()
-  const { doctor, logout } = useAuth()
+  const { doctor, token, logout } = useAuth()
   const { language, setLanguage, t } = useLanguage()
+
+  const fetchNotifications = useCallback(async () => {
+    if (!token) return
+    try {
+      const res = await fetch(`${API_URL}/notifications`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (res.ok) {
+        const data = await res.json()
+        setNotifications(data.notifications || [])
+        setUnreadCount(data.unreadCount || 0)
+      }
+    } catch {
+      // ignore transient network error
+    }
+  }, [token])
+
+  useEffect(() => {
+    if (!doctor || !token) return
+    fetchNotifications()
+    const interval = setInterval(fetchNotifications, 30000)
+    return () => clearInterval(interval)
+  }, [doctor, token, fetchNotifications])
+
+  const markRead = async (item: NotificationItem) => {
+    if (token && !item.read) {
+      await fetch(`${API_URL}/notifications/${item._id}/read`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {})
+      setNotifications((prev) => prev.map((n) => (n._id === item._id ? { ...n, read: true } : n)))
+      setUnreadCount((c) => Math.max(0, c - 1))
+    }
+    if (item.link) router.push(item.link)
+  }
+
+  const markAllRead = async () => {
+    if (!token) return
+    await fetch(`${API_URL}/notifications/read-all`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => {})
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+    setUnreadCount(0)
+  }
 
   const navigation = [
     { name: t("navDashboard"), href: "/dashboard" },
@@ -80,6 +137,53 @@ export function Header() {
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
+
+            {doctor && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="sm" className="relative">
+                    <Bell className="h-4 w-4" />
+                    {unreadCount > 0 && (
+                      <Badge className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 text-xs">
+                        {unreadCount}
+                      </Badge>
+                    )}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-80 max-h-96 overflow-y-auto">
+                  <div className="flex items-center justify-between px-3 py-2 border-b">
+                    <span className="text-sm font-semibold">{"Notifications"}</span>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllRead}
+                        className="text-xs text-primary hover:underline"
+                      >
+                        {"Mark all read"}
+                      </button>
+                    )}
+                  </div>
+                  {notifications.length === 0 ? (
+                    <div className="p-4 text-xs text-muted-foreground text-center">
+                      {"No notifications yet."}
+                    </div>
+                  ) : (
+                    notifications.slice(0, 10).map((item) => (
+                      <DropdownMenuItem
+                        key={item._id}
+                        onClick={() => markRead(item)}
+                        className={`flex flex-col items-start gap-1 py-2.5 cursor-pointer ${
+                          !item.read ? "bg-blue-50/60" : ""
+                        }`}
+                      >
+                        <span className="text-xs font-semibold">{item.title}</span>
+                        <span className="text-xs text-muted-foreground">{item.message}</span>
+                      </DropdownMenuItem>
+                    ))
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
 
             {doctor && (
               <Badge variant="outline" className="hidden sm:inline-flex capitalize">
