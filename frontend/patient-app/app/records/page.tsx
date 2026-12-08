@@ -1,7 +1,6 @@
 "use client"
 
 import type React from "react"
-
 import { useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -23,6 +22,8 @@ import {
   Plus,
 } from "lucide-react"
 import Link from "next/link"
+import { API_BASE_URL } from "@/lib/api"
+import { downloadPrescriptionPdf } from "@/lib/prescription-pdf"
 
 interface MedicalRecord {
   id: string
@@ -31,7 +32,8 @@ interface MedicalRecord {
   uploadDate: string
   doctorName?: string
   fileSize: string
-  url?: string
+  fileData?: string
+  mimeType?: string
 }
 
 interface Prescription {
@@ -52,6 +54,7 @@ interface Prescription {
 
 interface ConsultationHistory {
   id: string
+  doctorId?: string
   doctorName: string
   date: string
   duration: string
@@ -59,130 +62,216 @@ interface ConsultationHistory {
   status: "completed" | "cancelled"
 }
 
-const mockRecords: MedicalRecord[] = [
-  {
-    id: "1",
-    name: "Blood Test Report - Jan 2024",
-    type: "report",
-    uploadDate: "2024-01-15",
-    doctorName: "Dr. Priya Sharma",
-    fileSize: "2.3 MB",
-  },
-  {
-    id: "2",
-    name: "X-Ray Chest - Dec 2023",
-    type: "scan",
-    uploadDate: "2023-12-20",
-    doctorName: "Dr. Rajesh Kumar",
-    fileSize: "5.1 MB",
-  },
-  {
-    id: "3",
-    name: "Prescription - General Medicine",
-    type: "prescription",
-    uploadDate: "2024-01-10",
-    doctorName: "Dr. Anita Patel",
-    fileSize: "0.5 MB",
-  },
-]
-
-const mockPrescriptions: Prescription[] = [
-  {
-    id: "1",
-    doctorName: "Dr. Priya Sharma",
-    date: "2024-01-15",
-    diagnosis: "Common Cold with mild fever",
-    notes: "Rest well, drink plenty of fluids. Follow up if symptoms persist beyond 5 days.",
-    verified: true,
-    medications: [
-      {
-        name: "Paracetamol 500mg",
-        dosage: "1 tablet",
-        frequency: "3 times daily",
-        duration: "5 days",
-        instructions: "Take after meals",
-      },
-      {
-        name: "Cetirizine 10mg",
-        dosage: "1 tablet",
-        frequency: "Once daily",
-        duration: "3 days",
-        instructions: "Take at bedtime",
-      },
-    ],
-  },
-  {
-    id: "2",
-    doctorName: "Dr. Rajesh Kumar",
-    date: "2024-01-10",
-    diagnosis: "Hypertension - Regular monitoring required",
-    notes: "Continue medication as prescribed. Regular BP monitoring recommended.",
-    verified: true,
-    medications: [
-      {
-        name: "Amlodipine 5mg",
-        dosage: "1 tablet",
-        frequency: "Once daily",
-        duration: "30 days",
-        instructions: "Take in the morning",
-      },
-    ],
-  },
-]
-
-const mockConsultations: ConsultationHistory[] = [
-  {
-    id: "1",
-    doctorName: "Dr. Priya Sharma",
-    date: "2024-01-15",
-    duration: "15:30",
-    type: "queue",
-    status: "completed",
-  },
-  {
-    id: "2",
-    doctorName: "Dr. Rajesh Kumar",
-    date: "2024-01-10",
-    duration: "22:45",
-    type: "scheduled",
-    status: "completed",
-  },
-]
-
 export default function RecordsPage() {
-  const [records, setRecords] = useState<MedicalRecord[]>(mockRecords)
-  const [prescriptions, setPrescriptions] = useState<Prescription[]>(mockPrescriptions)
-  const [consultations, setConsultations] = useState<ConsultationHistory[]>(mockConsultations)
+  const [records, setRecords] = useState<MedicalRecord[]>([])
+  const [prescriptions, setPrescriptions] = useState<Prescription[]>([])
+  const [consultations, setConsultations] = useState<ConsultationHistory[]>([])
   const [selectedPrescription, setSelectedPrescription] = useState<Prescription | null>(null)
+  const [previewRecord, setPreviewRecord] = useState<MedicalRecord | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [uploading, setUploading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    // Load data from localStorage
-    const storedConsultations = localStorage.getItem("consultationHistory")
-    if (storedConsultations) {
-      setConsultations(JSON.parse(storedConsultations))
+    const fetchAll = async () => {
+      setLoading(true)
+      setError(null)
+      const token = localStorage.getItem("authToken")
+      if (!token) {
+        setLoading(false)
+        return
+      }
+
+      try {
+        const [recRes, presRes, aptRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/records`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          fetch(`${API_BASE_URL}/prescriptions`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          fetch(`${API_BASE_URL}/appointments`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ])
+
+        if (recRes.ok) {
+          const recData = await recRes.json()
+          const mappedRecords: MedicalRecord[] = (recData.records || []).map((r: any) => ({
+            id: r._id,
+            name: r.title || r.fileName,
+            type: mapCategoryToType(r.category, r.fileName),
+            uploadDate: r.uploadedAt || r.createdAt || new Date().toISOString(),
+            fileSize: r.fileSize || "—",
+            fileData: r.fileData,
+            mimeType: r.mimeType,
+          }))
+          setRecords(mappedRecords)
+        }
+
+        if (presRes.ok) {
+          const presData = await presRes.json()
+          const mappedPres: Prescription[] = (presData.prescriptions || []).map((p: any) => ({
+            id: p._id,
+            doctorName: p.doctor?.name || p.doctorName || "Doctor",
+            date: p.issuedAt || p.createdAt || new Date().toISOString(),
+            diagnosis: p.diagnosis,
+            medications: p.medications || [],
+            notes: p.notes || "",
+            verified: true,
+          }))
+          setPrescriptions(mappedPres)
+        }
+
+        const historyItems: ConsultationHistory[] = []
+        if (aptRes.ok) {
+          const aptData = await aptRes.json()
+          if (Array.isArray(aptData)) {
+            aptData
+              .filter((a: any) => ["completed", "cancelled"].includes(a.status))
+              .forEach((a: any) => {
+                historyItems.push({
+                  id: a._id,
+                  doctorId: a.doctor?._id,
+                  doctorName: a.doctor?.name || "Doctor",
+                  date: a.datetime || a.createdAt,
+                  duration: a.type === "queue" ? "Instant" : "Scheduled",
+                  type: a.type === "queue" ? "queue" : "scheduled",
+                  status: a.status === "cancelled" ? "cancelled" : "completed",
+                })
+              })
+          }
+        }
+
+        const storedConsultations = localStorage.getItem("consultationHistory")
+        if (storedConsultations) {
+          try {
+            const parsed = JSON.parse(storedConsultations)
+            if (Array.isArray(parsed)) {
+              parsed.forEach((c: any) => {
+                if (!historyItems.some((h) => h.id === c.id)) {
+                  historyItems.push(c)
+                }
+              })
+            }
+          } catch {
+            // ignore
+          }
+        }
+        setConsultations(historyItems)
+      } catch {
+        setError("Failed to load some medical records.")
+      } finally {
+        setLoading(false)
+      }
     }
+
+    fetchAll()
   }, [])
 
-  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files
-    if (files) {
-      Array.from(files).forEach((file) => {
-        const newRecord: MedicalRecord = {
-          id: Date.now().toString(),
-          name: file.name,
-          type: getFileType(file.name),
-          uploadDate: new Date().toISOString().split("T")[0],
-          fileSize: formatFileSize(file.size),
-        }
-        setRecords((prev) => [newRecord, ...prev])
-      })
+  const mapCategoryToType = (category: string, fileName: string): MedicalRecord["type"] => {
+    if (category === "Prescription") return "prescription"
+    if (category === "Imaging") return "scan"
+    return getFileType(fileName || "")
+  }
 
-      // Reset file input
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || ""))
+      reader.onerror = () => reject(new Error("Failed to read file"))
+      reader.readAsDataURL(file)
+    })
+
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files
+    if (!files || files.length === 0) return
+
+    const token = localStorage.getItem("authToken")
+    if (!token) return
+
+    setUploading(true)
+    setError(null)
+
+    try {
+      for (const file of Array.from(files)) {
+        if (file.size > 5 * 1024 * 1024) {
+          setError(`${file.name} exceeds 5MB limit.`)
+          continue
+        }
+        const fileData = await readFileAsDataUrl(file)
+        const fileType = getFileType(file.name)
+        const category =
+          fileType === "scan" ? "Imaging" : fileType === "prescription" ? "Prescription" : "Lab Report"
+
+        const res = await fetch(`${API_BASE_URL}/records`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            title: file.name,
+            category,
+            fileName: file.name,
+            mimeType: file.type || "application/octet-stream",
+            fileSize: formatFileSize(file.size),
+            fileData,
+          }),
+        })
+
+        if (res.ok) {
+          const data = await res.json()
+          const r = data.record
+          setRecords((prev) => [
+            {
+              id: r._id,
+              name: r.title,
+              type: mapCategoryToType(r.category, r.fileName),
+              uploadDate: r.uploadedAt || new Date().toISOString(),
+              fileSize: r.fileSize,
+              fileData: r.fileData,
+              mimeType: r.mimeType,
+            },
+            ...prev,
+          ])
+        } else {
+          const errData = await res.json().catch(() => ({}))
+          setError(errData.error || `Failed to upload ${file.name}`)
+        }
+      }
+    } catch {
+      setError("Failed to upload files.")
+    } finally {
+      setUploading(false)
       if (fileInputRef.current) {
         fileInputRef.current.value = ""
       }
     }
+  }
+
+  const handleDeleteRecord = async (recordId: string) => {
+    const token = localStorage.getItem("authToken")
+    if (!token) return
+    const res = await fetch(`${API_BASE_URL}/records/${recordId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (res.ok) {
+      setRecords((prev) => prev.filter((r) => r.id !== recordId))
+      if (previewRecord?.id === recordId) setPreviewRecord(null)
+    }
+  }
+
+  const handleDownloadRecord = (record: MedicalRecord) => {
+    if (!record.fileData) return
+    const a = document.createElement("a")
+    a.href = record.fileData
+    a.download = record.name
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
   }
 
   const getFileType = (fileName: string): MedicalRecord["type"] => {
@@ -231,36 +320,14 @@ export default function RecordsPage() {
   }
 
   const downloadPrescription = (prescription: Prescription) => {
-    // In a real app, this would generate and download a PDF
-    const prescriptionText = `
-PRESCRIPTION
-Doctor: ${prescription.doctorName}
-Date: ${prescription.date}
-Diagnosis: ${prescription.diagnosis}
-
-MEDICATIONS:
-${prescription.medications
-  .map(
-    (med) =>
-      `${med.name} - ${med.dosage} ${med.frequency} for ${med.duration}
-Instructions: ${med.instructions}`,
-  )
-  .join("\n\n")}
-
-Notes: ${prescription.notes}
-
-This is a government-verified e-prescription.
-    `
-
-    const blob = new Blob([prescriptionText], { type: "text/plain" })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement("a")
-    a.href = url
-    a.download = `prescription-${prescription.date}.txt`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+    downloadPrescriptionPdf({
+      id: prescription.id,
+      doctorName: prescription.doctorName,
+      date: prescription.date,
+      diagnosis: prescription.diagnosis,
+      medications: prescription.medications,
+      notes: prescription.notes,
+    })
   }
 
   return (
@@ -279,11 +346,17 @@ This is a government-verified e-prescription.
               <p className="text-gray-600">View and manage your medical documents and prescriptions</p>
             </div>
 
+            {error && (
+              <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                {error}
+              </div>
+            )}
+
             <Tabs defaultValue="records" className="space-y-6">
               <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="records">Medical Records</TabsTrigger>
-                <TabsTrigger value="prescriptions">Prescriptions</TabsTrigger>
-                <TabsTrigger value="history">Consultation History</TabsTrigger>
+                <TabsTrigger value="records">Medical Records ({records.length})</TabsTrigger>
+                <TabsTrigger value="prescriptions">Prescriptions ({prescriptions.length})</TabsTrigger>
+                <TabsTrigger value="history">Consultation History ({consultations.length})</TabsTrigger>
               </TabsList>
 
               {/* Medical Records Tab */}
@@ -293,14 +366,15 @@ This is a government-verified e-prescription.
                     <div className="flex items-center justify-between">
                       <div>
                         <CardTitle className="text-blue-900">Upload Medical Documents</CardTitle>
-                        <CardDescription>Upload reports, scans, or other medical documents</CardDescription>
+                        <CardDescription>Upload reports, scans, or other medical documents (up to 5MB)</CardDescription>
                       </div>
                       <Button
                         onClick={() => fileInputRef.current?.click()}
+                        disabled={uploading}
                         className="bg-orange-500 hover:bg-orange-600 text-white"
                       >
                         <Plus className="w-4 h-4 mr-2" />
-                        Upload Files
+                        {uploading ? "Uploading..." : "Upload Files"}
                       </Button>
                     </div>
                   </CardHeader>
@@ -313,227 +387,277 @@ This is a government-verified e-prescription.
                       className="hidden"
                       accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
                     />
-                    <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
+                    <div
+                      onClick={() => fileInputRef.current?.click()}
+                      className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center cursor-pointer hover:border-orange-300"
+                    >
                       <Upload className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-                      <p className="text-gray-600 mb-2">Drag and drop files here, or click to browse</p>
-                      <p className="text-sm text-gray-500">Supports PDF, JPG, PNG, DOC files up to 10MB</p>
+                      <p className="text-gray-600 mb-2">Click to browse and upload medical files</p>
+                      <p className="text-sm text-gray-500">Supports PDF, JPG, PNG, DOC files up to 5MB</p>
                     </div>
                   </CardContent>
                 </Card>
 
-                <div className="grid gap-4">
-                  {records.map((record) => (
-                    <Card
-                      key={record.id}
-                      className="border-2 border-blue-100 hover:border-orange-200 transition-colors"
-                    >
-                      <CardContent className="p-6">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center space-x-4">
-                            {getTypeIcon(record.type)}
-                            <div>
-                              <h3 className="font-semibold text-blue-900">{record.name}</h3>
-                              <div className="flex items-center space-x-4 text-sm text-gray-600 mt-1">
-                                <span>Uploaded: {new Date(record.uploadDate).toLocaleDateString("en-IN")}</span>
-                                {record.doctorName && <span>By: {record.doctorName}</span>}
-                                <span>{record.fileSize}</span>
+                {previewRecord && (
+                  <Card className="border-2 border-orange-200 bg-white">
+                    <CardHeader className="flex flex-row items-center justify-between">
+                      <CardTitle className="text-blue-900 text-lg">Preview: {previewRecord.name}</CardTitle>
+                      <Button size="sm" variant="outline" onClick={() => setPreviewRecord(null)}>
+                        Close
+                      </Button>
+                    </CardHeader>
+                    <CardContent>
+                      {previewRecord.mimeType?.startsWith("image/") && previewRecord.fileData ? (
+                        <img src={previewRecord.fileData} alt={previewRecord.name} className="max-h-96 mx-auto rounded" />
+                      ) : previewRecord.mimeType === "application/pdf" && previewRecord.fileData ? (
+                        <iframe src={previewRecord.fileData} className="w-full h-96 border rounded" title={previewRecord.name} />
+                      ) : (
+                        <p className="text-sm text-gray-600">Preview unavailable for this file type. Use Download instead.</p>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+
+                {loading ? (
+                  <div className="text-center py-8 text-blue-800">Loading medical records...</div>
+                ) : records.length === 0 ? (
+                  <Card className="border-2 border-blue-100">
+                    <CardContent className="p-8 text-center text-gray-600">
+                      No medical records uploaded yet.
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <div className="grid gap-4">
+                    {records.map((record) => (
+                      <Card
+                        key={record.id}
+                        className="border-2 border-blue-100 hover:border-orange-200 transition-colors"
+                      >
+                        <CardContent className="p-6">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center space-x-4">
+                              {getTypeIcon(record.type)}
+                              <div>
+                                <h3 className="font-semibold text-blue-900">{record.name}</h3>
+                                <div className="flex items-center space-x-4 text-sm text-gray-600 mt-1">
+                                  <span>Uploaded: {new Date(record.uploadDate).toLocaleDateString("en-IN")}</span>
+                                  {record.doctorName && <span>By: {record.doctorName}</span>}
+                                  <span>{record.fileSize}</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center space-x-3">
+                              <Badge className={getTypeBadge(record.type)}>
+                                {record.type.charAt(0).toUpperCase() + record.type.slice(1)}
+                              </Badge>
+                              <div className="flex space-x-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setPreviewRecord(record)}
+                                  className="border-blue-300 text-blue-900 bg-transparent"
+                                >
+                                  <Eye className="w-4 h-4 mr-1" />
+                                  View
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleDownloadRecord(record)}
+                                  disabled={!record.fileData}
+                                  className="border-green-300 text-green-700 bg-transparent"
+                                >
+                                  <Download className="w-4 h-4 mr-1" />
+                                  Download
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleDeleteRecord(record.id)}
+                                  className="border-red-300 text-red-600 bg-transparent"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </Button>
                               </div>
                             </div>
                           </div>
-                          <div className="flex items-center space-x-3">
-                            <Badge className={getTypeBadge(record.type)}>
-                              {record.type.charAt(0).toUpperCase() + record.type.slice(1)}
-                            </Badge>
-                            <div className="flex space-x-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="border-blue-300 text-blue-900 bg-transparent"
-                              >
-                                <Eye className="w-4 h-4 mr-1" />
-                                View
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="border-green-300 text-green-700 bg-transparent"
-                              >
-                                <Download className="w-4 h-4 mr-1" />
-                                Download
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="border-red-300 text-red-600 bg-transparent"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
-                            </div>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
               </TabsContent>
 
               {/* Prescriptions Tab */}
               <TabsContent value="prescriptions" className="space-y-6">
-                <div className="grid gap-6">
-                  {prescriptions.map((prescription) => (
-                    <Card key={prescription.id} className="border-2 border-blue-100">
-                      <CardHeader>
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <CardTitle className="text-blue-900 flex items-center">
-                              <Pill className="w-5 h-5 mr-2" />
-                              Prescription from {prescription.doctorName}
-                            </CardTitle>
-                            <CardDescription className="flex items-center space-x-4 mt-2">
-                              <span>Date: {new Date(prescription.date).toLocaleDateString("en-IN")}</span>
-                              {prescription.verified && (
-                                <Badge className="bg-green-100 text-green-800 border-green-200">
-                                  <Shield className="w-3 h-3 mr-1" />
-                                  Verified
-                                </Badge>
-                              )}
-                            </CardDescription>
-                          </div>
-                          <div className="flex space-x-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                setSelectedPrescription(
-                                  selectedPrescription?.id === prescription.id ? null : prescription,
-                                )
-                              }
-                              className="border-blue-300 text-blue-900 bg-transparent"
-                            >
-                              <Eye className="w-4 h-4 mr-1" />
-                              {selectedPrescription?.id === prescription.id ? "Hide" : "View"} Details
-                            </Button>
-                            <Button
-                              size="sm"
-                              onClick={() => downloadPrescription(prescription)}
-                              className="bg-orange-500 hover:bg-orange-600 text-white"
-                            >
-                              <Download className="w-4 h-4 mr-1" />
-                              Download
-                            </Button>
-                          </div>
-                        </div>
-                      </CardHeader>
-
-                      {selectedPrescription?.id === prescription.id && (
-                        <CardContent className="border-t border-gray-200">
-                          <div className="space-y-6">
+                {loading ? (
+                  <div className="text-center py-8 text-blue-800">Loading prescriptions...</div>
+                ) : prescriptions.length === 0 ? (
+                  <Card className="border-2 border-blue-100">
+                    <CardContent className="p-8 text-center text-gray-600">
+                      No e-prescriptions issued yet.
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <div className="grid gap-6">
+                    {prescriptions.map((prescription) => (
+                      <Card key={prescription.id} className="border-2 border-blue-100">
+                        <CardHeader>
+                          <div className="flex items-center justify-between">
                             <div>
-                              <h4 className="font-semibold text-blue-900 mb-2">Diagnosis</h4>
-                              <p className="text-gray-700">{prescription.diagnosis}</p>
+                              <CardTitle className="text-blue-900 flex items-center">
+                                <Pill className="w-5 h-5 mr-2" />
+                                Prescription from {prescription.doctorName}
+                              </CardTitle>
+                              <CardDescription className="flex items-center space-x-4 mt-2">
+                                <span>Date: {new Date(prescription.date).toLocaleDateString("en-IN")}</span>
+                                {prescription.verified && (
+                                  <Badge className="bg-green-100 text-green-800 border-green-200">
+                                    <Shield className="w-3 h-3 mr-1" />
+                                    Verified
+                                  </Badge>
+                                )}
+                              </CardDescription>
                             </div>
+                            <div className="flex space-x-2">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  setSelectedPrescription(
+                                    selectedPrescription?.id === prescription.id ? null : prescription,
+                                  )
+                                }
+                                className="border-blue-300 text-blue-900 bg-transparent"
+                              >
+                                <Eye className="w-4 h-4 mr-1" />
+                                {selectedPrescription?.id === prescription.id ? "Hide" : "View"} Details
+                              </Button>
+                              <Button
+                                size="sm"
+                                onClick={() => downloadPrescription(prescription)}
+                                className="bg-orange-500 hover:bg-orange-600 text-white"
+                              >
+                                <Download className="w-4 h-4 mr-1" />
+                                Download
+                              </Button>
+                            </div>
+                          </div>
+                        </CardHeader>
 
-                            <div>
-                              <h4 className="font-semibold text-blue-900 mb-4">Medications</h4>
-                              <div className="space-y-4">
-                                {prescription.medications.map((medication, index) => (
-                                  <div key={index} className="bg-blue-50 p-4 rounded-lg border border-blue-200">
-                                    <div className="grid md:grid-cols-2 gap-4">
-                                      <div>
-                                        <h5 className="font-semibold text-blue-900">{medication.name}</h5>
-                                        <p className="text-sm text-gray-600 mt-1">
-                                          <strong>Dosage:</strong> {medication.dosage}
-                                        </p>
-                                        <p className="text-sm text-gray-600">
-                                          <strong>Frequency:</strong> {medication.frequency}
-                                        </p>
-                                      </div>
-                                      <div>
-                                        <p className="text-sm text-gray-600">
-                                          <strong>Duration:</strong> {medication.duration}
-                                        </p>
-                                        <p className="text-sm text-gray-600">
-                                          <strong>Instructions:</strong> {medication.instructions}
-                                        </p>
+                        {selectedPrescription?.id === prescription.id && (
+                          <CardContent className="border-t border-gray-200">
+                            <div className="space-y-6">
+                              <div>
+                                <h4 className="font-semibold text-blue-900 mb-2">Diagnosis</h4>
+                                <p className="text-gray-700">{prescription.diagnosis}</p>
+                              </div>
+
+                              <div>
+                                <h4 className="font-semibold text-blue-900 mb-4">Medications</h4>
+                                <div className="space-y-4">
+                                  {prescription.medications.map((medication, index) => (
+                                    <div key={index} className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                                      <div className="grid md:grid-cols-2 gap-4">
+                                        <div>
+                                          <h5 className="font-semibold text-blue-900">{medication.name}</h5>
+                                          <p className="text-sm text-gray-600 mt-1">
+                                            <strong>Dosage:</strong> {medication.dosage}
+                                          </p>
+                                          <p className="text-sm text-gray-600">
+                                            <strong>Frequency:</strong> {medication.frequency}
+                                          </p>
+                                        </div>
+                                        <div>
+                                          <p className="text-sm text-gray-600">
+                                            <strong>Duration:</strong> {medication.duration}
+                                          </p>
+                                          <p className="text-sm text-gray-600">
+                                            <strong>Instructions:</strong> {medication.instructions}
+                                          </p>
+                                        </div>
                                       </div>
                                     </div>
-                                  </div>
-                                ))}
+                                  ))}
+                                </div>
                               </div>
-                            </div>
 
-                            {prescription.notes && (
-                              <div>
-                                <h4 className="font-semibold text-blue-900 mb-2">Doctor's Notes</h4>
-                                <p className="text-gray-700 bg-gray-50 p-3 rounded-lg">{prescription.notes}</p>
-                              </div>
-                            )}
-                          </div>
-                        </CardContent>
-                      )}
-                    </Card>
-                  ))}
-                </div>
+                              {prescription.notes && (
+                                <div>
+                                  <h4 className="font-semibold text-blue-900 mb-2">Doctor's Notes</h4>
+                                  <p className="text-gray-700 bg-gray-50 p-3 rounded-lg">{prescription.notes}</p>
+                                </div>
+                              )}
+                            </div>
+                          </CardContent>
+                        )}
+                      </Card>
+                    ))}
+                  </div>
+                )}
               </TabsContent>
 
               {/* Consultation History Tab */}
               <TabsContent value="history" className="space-y-6">
-                <div className="grid gap-4">
-                  {consultations.map((consultation) => (
-                    <Card key={consultation.id} className="border-2 border-blue-100">
-                      <CardContent className="p-6">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center space-x-4">
-                            <div className="w-12 h-12 bg-orange-500 rounded-full flex items-center justify-center">
-                              <Calendar className="w-6 h-6 text-white" />
-                            </div>
-                            <div>
-                              <h3 className="font-semibold text-blue-900">{consultation.doctorName}</h3>
-                              <div className="flex items-center space-x-4 text-sm text-gray-600 mt-1">
-                                <span>{new Date(consultation.date).toLocaleDateString("en-IN")}</span>
-                                <span>Duration: {consultation.duration}</span>
-                                <Badge
-                                  className={
-                                    consultation.type === "queue"
-                                      ? "bg-green-100 text-green-800 border-green-200"
-                                      : "bg-blue-100 text-blue-800 border-blue-200"
-                                  }
-                                >
-                                  {consultation.type === "queue" ? "Queue" : "Scheduled"}
-                                </Badge>
-                                <Badge
-                                  className={
-                                    consultation.status === "completed"
-                                      ? "bg-green-100 text-green-800 border-green-200"
-                                      : "bg-red-100 text-red-800 border-red-200"
-                                  }
-                                >
-                                  {consultation.status.charAt(0).toUpperCase() + consultation.status.slice(1)}
-                                </Badge>
+                {consultations.length === 0 ? (
+                  <Card className="border-2 border-blue-100">
+                    <CardContent className="p-8 text-center text-gray-600">
+                      No past consultations recorded yet.
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <div className="grid gap-4">
+                    {consultations.map((consultation) => (
+                      <Card key={consultation.id} className="border-2 border-blue-100">
+                        <CardContent className="p-6">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center space-x-4">
+                              <div className="w-12 h-12 bg-orange-500 rounded-full flex items-center justify-center">
+                                <Calendar className="w-6 h-6 text-white" />
+                              </div>
+                              <div>
+                                <h3 className="font-semibold text-blue-900">{consultation.doctorName}</h3>
+                                <div className="flex items-center space-x-4 text-sm text-gray-600 mt-1">
+                                  <span>{new Date(consultation.date).toLocaleDateString("en-IN")}</span>
+                                  <span>Duration: {consultation.duration}</span>
+                                  <Badge
+                                    className={
+                                      consultation.type === "queue"
+                                        ? "bg-green-100 text-green-800 border-green-200"
+                                        : "bg-blue-100 text-blue-800 border-blue-200"
+                                    }
+                                  >
+                                    {consultation.type === "queue" ? "Queue" : "Scheduled"}
+                                  </Badge>
+                                  <Badge
+                                    className={
+                                      consultation.status === "completed"
+                                        ? "bg-green-100 text-green-800 border-green-200"
+                                        : "bg-red-100 text-red-800 border-red-200"
+                                    }
+                                  >
+                                    {consultation.status.charAt(0).toUpperCase() + consultation.status.slice(1)}
+                                  </Badge>
+                                </div>
                               </div>
                             </div>
+                            <div className="flex space-x-2">
+                              <Link href={consultation.doctorId ? `/appointment/${consultation.doctorId}` : "/search"}>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="border-orange-300 text-orange-600 bg-transparent"
+                                >
+                                  Book Again
+                                </Button>
+                              </Link>
+                            </div>
                           </div>
-                          <div className="flex space-x-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="border-blue-300 text-blue-900 bg-transparent"
-                            >
-                              View Details
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="border-orange-300 text-orange-600 bg-transparent"
-                            >
-                              Book Again
-                            </Button>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
               </TabsContent>
             </Tabs>
           </div>

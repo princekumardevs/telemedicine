@@ -8,6 +8,7 @@ import { GovernmentHeader } from "@/components/ui/government-header"
 import { AuthGuard } from "@/components/auth/auth-guard"
 import { Stethoscope, Star, Clock, ArrowLeft, Calendar, Search } from "lucide-react"
 import Link from "next/link"
+import { API_BASE_URL } from "@/lib/api"
 
 interface Doctor {
   id: string
@@ -22,8 +23,6 @@ interface Doctor {
   profilePicture?: string
 }
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api"
-
 export default function SuggestedDoctorsPage() {
   const [symptomData, setSymptomData] = useState<any>(null)
   const [doctors, setDoctors] = useState<Doctor[]>([])
@@ -31,19 +30,19 @@ export default function SuggestedDoctorsPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    // Load symptom data
     const storedSymptoms = localStorage.getItem("currentSymptoms")
-    console.log(storedSymptoms)
     const parsedSymptoms = storedSymptoms ? JSON.parse(storedSymptoms) : null
     setSymptomData(parsedSymptoms)
 
-    // If symptoms exist, fetch suggested doctors from backend
-    if (parsedSymptoms?.symptoms && Array.isArray(parsedSymptoms.symptoms) && parsedSymptoms.symptoms.length > 0) {
-      fetchSuggestedDoctors(parsedSymptoms.symptoms)
+    const hasSymptoms = Array.isArray(parsedSymptoms?.symptoms) && parsedSymptoms.symptoms.length > 0
+    const hasAdditional = Boolean(parsedSymptoms?.additionalInfo?.trim())
+
+    if (hasSymptoms || hasAdditional) {
+      fetchSuggestedDoctors(parsedSymptoms.symptoms || [], parsedSymptoms.additionalInfo || "")
     }
   }, [])
 
-  const fetchSuggestedDoctors = async (symptoms: string[]) => {
+  const fetchSuggestedDoctors = async (symptoms: string[], additionalInfo = "") => {
     setLoading(true)
     setError(null)
     try {
@@ -54,7 +53,7 @@ export default function SuggestedDoctorsPage() {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ symptoms }),
+        body: JSON.stringify({ symptoms, additionalInfo }),
       })
       if (!res.ok) {
         const data = await res.json()
@@ -234,12 +233,14 @@ export default function SuggestedDoctorsPage() {
                             </Button>
                           </Link>
                         )}
-                        <Button
-                          variant="outline"
-                          className="border-blue-300 text-blue-900 hover:bg-blue-50 bg-transparent"
-                        >
-                          View Profile
-                        </Button>
+                        <Link href={`/appointment/${doctor.id}`}>
+                          <Button
+                            variant="outline"
+                            className="w-full border-blue-300 text-blue-900 hover:bg-blue-50 bg-transparent"
+                          >
+                            View Profile
+                          </Button>
+                        </Link>
                       </div>
                     </div>
                   </CardContent>

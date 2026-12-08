@@ -10,6 +10,7 @@ import { GovernmentHeader } from "@/components/ui/government-header"
 import { AuthGuard } from "@/components/auth/auth-guard"
 import { Search, Stethoscope, Star, Clock, ArrowLeft, Calendar, Filter } from "lucide-react"
 import Link from "next/link"
+import { API_BASE_URL } from "@/lib/api"
 
 interface Doctor {
   id: string
@@ -82,8 +83,6 @@ export default function SearchPage() {
     setError(null)
     try {
       const token = localStorage.getItem("authToken")
-      // Adjust the API endpoint as per your backend route
-      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || ""
       const res = await fetch(`${API_BASE_URL}/doctor/all`, {
         method: "GET",
         headers: {
@@ -306,12 +305,14 @@ export default function SearchPage() {
                             </Button>
                           </Link>
                         )}
-                        <Button
-                          variant="outline"
-                          className="border-blue-300 text-blue-900 hover:bg-blue-50 bg-transparent"
-                        >
-                          View Profile
-                        </Button>
+                        <Link href={`/appointment/${doctor.id}`}>
+                          <Button
+                            variant="outline"
+                            className="w-full border-blue-300 text-blue-900 hover:bg-blue-50 bg-transparent"
+                          >
+                            View Profile
+                          </Button>
+                        </Link>
                       </div>
                     </div>
                   </CardContent>

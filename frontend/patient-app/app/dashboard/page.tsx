@@ -21,24 +21,33 @@ import {
   Video,
 } from "lucide-react"
 import Link from "next/link"
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api"
+import { API_BASE_URL } from "@/lib/api"
+import { useLanguage } from "@/components/language-context"
 
 export interface Appointment {
   _id: string
   doctorName: string
   speciality: string
-  date: string,
-  time: string,
-  datetime: string // ISO string (e.g., "2024-09-14T13:00:00.000Z")
-  status: "upcoming" | "completed" | "cancelled" | "no-show" | "scheduled"
+  date: string
+  time: string
+  datetime: string
+  status: "upcoming" | "completed" | "cancelled" | "no-show" | "scheduled" | "in-progress"
   joinUrl?: string
 }
 
 export default function DashboardPage() {
   const { user, logout } = useAuth()
+  const { t } = useLanguage()
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [loading, setLoading] = useState(true)
+  const [banner, setBanner] = useState<string | null>(null)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const success = params.get("success")
+    if (success === "appointment-booked") setBanner("Appointment booked successfully.")
+    if (success === "consultation-completed") setBanner("Consultation completed.")
+  }, [])
 
   useEffect(() => {
     const fetchAppointments = async () => {
@@ -82,7 +91,31 @@ export default function DashboardPage() {
     fetchAppointments()
   }, [])
 
-  const upcomingAppointments = appointments.filter((apt) => apt.status === "upcoming")
+  const handleCancelAppointment = async (appointmentId: string) => {
+    try {
+      const token = localStorage.getItem("authToken")
+      const res = await fetch(`${API_BASE_URL}/appointments/${appointmentId}/status`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: "cancelled" }),
+      })
+      if (res.ok) {
+        setAppointments((prev) =>
+          prev.map((apt) => (apt._id === appointmentId ? { ...apt, status: "cancelled" } : apt)),
+        )
+        setBanner("Appointment cancelled.")
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const upcomingAppointments = appointments.filter((apt) =>
+    ["upcoming", "scheduled", "in-progress"].includes(apt.status),
+  )
 
   return (
     <AuthGuard>
@@ -94,8 +127,8 @@ export default function DashboardPage() {
           <div className="container mx-auto px-4 py-6">
             <div className="flex items-center justify-between">
               <div>
-                <h1 className="text-2xl font-bold text-blue-900">Welcome, {user?.name || "Patient"}</h1>
-                <p className="text-gray-600">Your healthcare dashboard</p>
+                <h1 className="text-2xl font-bold text-blue-900">{t("welcomePatient")}, {user?.name || "Patient"}</h1>
+                <p className="text-gray-600">{t("dashboardSubtitle")}</p>
               </div>
               <div className="flex items-center space-x-4">
                 {/* <Link href="/settings">
@@ -110,7 +143,7 @@ export default function DashboardPage() {
                   onClick={logout}
                 >
                   <LogOut className="w-4 h-4 mr-2" />
-                  Logout
+                  {t("logout")}
                 </Button>
               </div>
             </div>
@@ -118,16 +151,24 @@ export default function DashboardPage() {
         </div>
 
         <div className="container mx-auto px-4 py-8">
+          {banner && (
+            <div className="mb-6 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 flex items-center justify-between">
+              <span>{banner}</span>
+              <button type="button" onClick={() => setBanner(null)} className="font-semibold ml-4">
+                ×
+              </button>
+            </div>
+          )}
           {/* Quick Actions */}
           <div className="mb-8">
-            <h2 className="text-xl font-semibold text-blue-900 mb-4">Quick Actions</h2>
+            <h2 className="text-xl font-semibold text-blue-900 mb-4">{t("quickActions")}</h2>
             <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
               <Link href="/symptoms">
                 <Card className="border-2 border-blue-100 hover:border-orange-200 transition-colors cursor-pointer">
                   <CardContent className="p-6 text-center">
                     <Heart className="w-8 h-8 text-orange-500 mx-auto mb-3" />
-                    <h3 className="font-semibold text-blue-900 mb-2">Check Symptoms</h3>
-                    <p className="text-sm text-gray-600">Get doctor recommendations</p>
+                    <h3 className="font-semibold text-blue-900 mb-2">{t("checkSymptoms")}</h3>
+                    <p className="text-sm text-gray-600">{t("checkSymptomsDesc")}</p>
                   </CardContent>
                 </Card>
               </Link>
@@ -136,8 +177,8 @@ export default function DashboardPage() {
                 <Card className="border-2 border-blue-100 hover:border-orange-200 transition-colors cursor-pointer">
                   <CardContent className="p-6 text-center">
                     <Search className="w-8 h-8 text-blue-600 mx-auto mb-3" />
-                    <h3 className="font-semibold text-blue-900 mb-2">Find Doctors</h3>
-                    <p className="text-sm text-gray-600">Search by speciality</p>
+                    <h3 className="font-semibold text-blue-900 mb-2">{t("findDoctors")}</h3>
+                    <p className="text-sm text-gray-600">{t("findDoctorsDesc")}</p>
                   </CardContent>
                 </Card>
               </Link>
@@ -146,8 +187,8 @@ export default function DashboardPage() {
                 <Card className="border-2 border-blue-100 hover:border-orange-200 transition-colors cursor-pointer">
                   <CardContent className="p-6 text-center">
                     <FileText className="w-8 h-8 text-green-600 mx-auto mb-3" />
-                    <h3 className="font-semibold text-blue-900 mb-2">Medical Records</h3>
-                    <p className="text-sm text-gray-600">View reports & prescriptions</p>
+                    <h3 className="font-semibold text-blue-900 mb-2">{t("medicalRecords")}</h3>
+                    <p className="text-sm text-gray-600">{t("medicalRecordsDesc")}</p>
                   </CardContent>
                 </Card>
               </Link>
@@ -156,8 +197,8 @@ export default function DashboardPage() {
                 <Card className="border-2 border-blue-100 hover:border-orange-200 transition-colors cursor-pointer">
                   <CardContent className="p-6 text-center">
                     <MapPin className="w-8 h-8 text-purple-600 mx-auto mb-3" />
-                    <h3 className="font-semibold text-blue-900 mb-2">Find CSC</h3>
-                    <p className="text-sm text-gray-600">Nearest service centers</p>
+                    <h3 className="font-semibold text-blue-900 mb-2">{t("findCsc")}</h3>
+                    <p className="text-sm text-gray-600">{t("findCscDesc")}</p>
                   </CardContent>
                 </Card>
               </Link>
@@ -171,9 +212,9 @@ export default function DashboardPage() {
                 <CardHeader>
                   <CardTitle className="text-blue-900 flex items-center">
                     <Calendar className="w-5 h-5 mr-2" />
-                    Upcoming Appointments
+                    {t("upcomingAppointments")}
                   </CardTitle>
-                  <CardDescription>Your scheduled consultations</CardDescription>
+                  <CardDescription>{t("scheduledConsultations")}</CardDescription>
                 </CardHeader>
                 <CardContent>
                   {loading ? (
@@ -204,24 +245,20 @@ export default function DashboardPage() {
                             </div>
                           </div>
                           <div className="flex space-x-2">
-                            {/* Only show Join if joinUrl or video call available */}
-                            {appointment.joinUrl && (
-                              <Link href={appointment.joinUrl} target="_blank" rel="noopener noreferrer">
-                                <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white">
-                                  <Video className="w-4 h-4 mr-1" />
-                                  Join
-                                </Button>
-                              </Link>
-                            )}
-                            <Link href={`/appointments/${appointment._id}/reschedule`}>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="border-blue-300 text-blue-900 bg-transparent"
-                              >
-                                Reschedule
+                            <Link href={appointment.joinUrl || `/consult/${appointment._id}`}>
+                              <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white">
+                                <Video className="w-4 h-4 mr-1" />
+                                Join
                               </Button>
                             </Link>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleCancelAppointment(appointment._id)}
+                              className="border-red-300 text-red-700 bg-transparent hover:bg-red-50"
+                            >
+                              Cancel
+                            </Button>
                           </div>
                         </div>
                       ))}
@@ -229,9 +266,9 @@ export default function DashboardPage() {
                   ) : (
                     <div className="text-center py-8">
                       <Calendar className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-                      <p className="text-gray-600 mb-4">No upcoming appointments</p>
+                      <p className="text-gray-600 mb-4">{t("noUpcoming")}</p>
                       <Link href="/symptoms">
-                        <Button className="bg-orange-500 hover:bg-orange-600 text-white">Book Consultation</Button>
+                        <Button className="bg-orange-500 hover:bg-orange-600 text-white">{t("bookConsultation")}</Button>
                       </Link>
                     </div>
                   )}

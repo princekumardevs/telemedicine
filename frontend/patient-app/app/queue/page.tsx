@@ -8,6 +8,8 @@ import { AuthGuard } from "@/components/auth/auth-guard"
 import { Clock, Users, Video, ArrowLeft, CheckCircle } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { io } from "socket.io-client"
+import { API_BASE_URL, SOCKET_URL } from "@/lib/api"
 
 interface QueueData {
   doctorId: string
@@ -26,135 +28,138 @@ export default function QueuePage() {
   const router = useRouter()
 
   useEffect(() => {
-    // Try to load from localStorage first for quick load
     const storedQueue = localStorage.getItem("currentQueue")
     let doctorId: string | undefined
+    let storedDoctorName = "Doctor"
+
     if (storedQueue) {
       try {
         const parsed = JSON.parse(storedQueue)
         doctorId = parsed.doctorId
+        storedDoctorName = parsed.doctorName || "Doctor"
         setQueueData(parsed)
         setCurrentPosition(parsed.queuePosition || 1)
-        setEstimatedWait(parsed.estimatedWaitTime || "")
-        // Set status to ready if position is 1
+        setEstimatedWait(parsed.estimatedWaitTime || "5-13 minutes")
         if ((parsed.queuePosition || 1) === 1) setStatus("ready")
         else setStatus("waiting")
-      } catch (e) {
-        // Corrupted? Remove it
+      } catch {
         localStorage.removeItem("currentQueue")
       }
     }
 
-    // Always fetch fresh queue data from backend, requires doctorId
+    const token = localStorage.getItem("authToken")
+    if (!token || !doctorId) {
+      router.push("/dashboard")
+      return
+    }
+
+    const storedProfile = localStorage.getItem("userProfile")
+    const userId = storedProfile ? JSON.parse(storedProfile)._id : ""
+
     const fetchQueue = async () => {
-      const token = localStorage.getItem("authToken")
-      // Try to infer doctorId if not yet known
-      if (!token) {
-        router.push("/dashboard")
-        return
-      }
-
-      // Get doctorId from localStorage first, else fallback to user selection logic if needed
-      if (!doctorId) {
-        // Optionally: try to read doctorId from another place, else redirect
-        router.push("/dashboard")
-        return
-      }
-
-      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || ""
-      const res = await fetch(`${API_BASE_URL}/queue?doctor=${doctorId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
-      if (res.ok) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/queue?doctor=${doctorId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        if (!res.ok) {
+          localStorage.removeItem("currentQueue")
+          router.push("/dashboard")
+          return
+        }
         const data = await res.json()
-        const user = localStorage.getItem("user")
-        const userId = user ? JSON.parse(user)._id : ""
-        const idx = data.queue.findIndex((entry: any) => entry.patient._id === userId)
+        const idx = (data.queue || []).findIndex(
+          (entry: any) => entry.patient && entry.patient._id === userId,
+        )
         if (idx === -1) {
           localStorage.removeItem("currentQueue")
           router.push("/dashboard")
           return
         }
         const patientEntry = data.queue[idx]
-        // Build updated queueData
         const updatedQueue: QueueData = {
-          doctorId: data.doctor,
-          doctorName: patientEntry.patient.name,
+          doctorId: data.doctor || doctorId!,
+          doctorName: data.doctorName || storedDoctorName,
           queuePosition: idx + 1,
-          estimatedWaitTime: `${idx * 8 + 5}-${idx * 8 + 13} minutes`, // Example estimate
-          joinedAt: patientEntry.joinedAt || new Date().toISOString(),
+          estimatedWaitTime:
+            idx === 0 ? "Ready soon" : `${idx * 8 + 5}-${idx * 8 + 13} minutes`,
+          joinedAt: patientEntry.requestedAt || new Date().toISOString(),
           reason: patientEntry.reason,
         }
         setQueueData(updatedQueue)
         setCurrentPosition(idx + 1)
         setEstimatedWait(updatedQueue.estimatedWaitTime)
-        // Set status to ready if position is 1, else waiting
-        if (idx + 1 === 1) setStatus("ready")
-        else setStatus("waiting")
+        setStatus(idx === 0 ? "ready" : "waiting")
         localStorage.setItem("currentQueue", JSON.stringify(updatedQueue))
-      } else {
-        localStorage.removeItem("currentQueue")
-        router.push("/dashboard")
+      } catch {
+        // Keep current view on transient network error
       }
     }
-    fetchQueue()
-  }, [router])
 
-  // Optionally: Simulate queue progression for demo (keep for demo, remove for prod)
-  useEffect(() => {
-    if (!queueData) return
-    if (currentPosition === 1) {
-      setStatus("ready")
-      return
+    fetchQueue()
+
+    const socket = io(SOCKET_URL, { auth: { token } })
+    socket.emit("join-queue", doctorId)
+    socket.on("queue-updated", (payload: any) => {
+      if (
+        payload?.startedConsultation?.patientId &&
+        payload.startedConsultation.patientId === userId
+      ) {
+        const apptId = payload.startedConsultation.appointmentId
+        localStorage.setItem(
+          "currentConsultation",
+          JSON.stringify({
+            appointmentId: apptId,
+            doctorId,
+            doctorName: storedDoctorName,
+            startTime: new Date().toISOString(),
+            type: "queue",
+          }),
+        )
+        localStorage.removeItem("currentQueue")
+        router.push(`/consult/${apptId}`)
+        return
+      }
+      fetchQueue()
+    })
+
+    const pollInterval = setInterval(fetchQueue, 10000)
+
+    return () => {
+      clearInterval(pollInterval)
+      socket.disconnect()
     }
-    const interval = setInterval(() => {
-      setCurrentPosition((prev) => {
-        if (prev <= 1) {
-          setStatus("ready")
-          return 1
-        }
-        return prev - 1
-      })
-      setEstimatedWait((prev) => {
-        const minutes = Number.parseInt(prev.split("-")[0]) - 2
-        return minutes <= 0 ? "Ready now" : `${minutes}-${minutes + 5} minutes`
-      })
-      setQueueData((prev) => {
-        if (!prev) return prev
-        const newPosition = Math.max(1, currentPosition - 1)
-        const newEstimate = newPosition === 1 ? "Ready now" : `${(newPosition - 1) * 8 + 5}-${(newPosition - 1) * 8 + 13} minutes`
-        const updated = { ...prev, queuePosition: newPosition, estimatedWaitTime: newEstimate }
-        localStorage.setItem("currentQueue", JSON.stringify(updated))
-        return updated
-      })
-    }, 30000)
-    return () => clearInterval(interval)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queueData, currentPosition])
+  }, [router])
 
   const handleJoinCall = async () => {
     if (queueData) {
-      const appointmentId = `queue-${Date.now()}`
+      const token = localStorage.getItem("authToken")
+      const storedProfile = localStorage.getItem("userProfile")
+      const patient = storedProfile ? JSON.parse(storedProfile) : null
+      const appointmentId = `queue-${queueData.doctorId}-${patient?._id || Date.now()}`
       const consultationData = {
         appointmentId,
         doctorId: queueData.doctorId,
         doctorName: queueData.doctorName,
+        patientId: patient?._id,
+        patientName: patient?.name,
         startTime: new Date().toISOString(),
         type: "queue",
       }
 
-      // 1. POST to backend to create the consultation
       try {
-        const res = await fetch("http://localhost:3001/api/consultations", {
+        const res = await fetch(`${API_BASE_URL}/consultations`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
           body: JSON.stringify(consultationData),
         })
         if (!res.ok) {
           alert("Failed to create the consultation. Please try again.")
           return
         }
-      } catch (e) {
+      } catch {
         alert("Network error. Please try again.")
         return
       }
@@ -167,7 +172,6 @@ export default function QueuePage() {
 
   const handleLeaveQueue = async () => {
     const token = localStorage.getItem("authToken")
-    const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || ""
     await fetch(`${API_BASE_URL}/queue/leave`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

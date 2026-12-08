@@ -3,22 +3,33 @@
 import type React from "react"
 import { useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { GovernmentHeader } from "@/components/ui/government-header"
 import { AuthGuard } from "@/components/auth/auth-guard"
-import { Video, VideoOff, Mic, MicOff, Phone, MessageCircle, Send, Upload, Clock, User } from "lucide-react"
+import { Video, VideoOff, Mic, MicOff, Phone, MessageCircle, Send, Upload, Clock, User, ShieldCheck } from "lucide-react"
 import { useRouter } from "next/navigation"
-// --- socket.io-client import ---
 import { io, Socket } from "socket.io-client"
+import { API_BASE_URL, SOCKET_URL, getIceServers } from "@/lib/api"
 
 interface ConsultationData {
   appointmentId: string
-  doctorId: string
-  doctorName: string
+  doctorId?: string
+  doctorName?: string
+  patientId?: string
+  patientName?: string
   startTime: string
-  type: "queue" | "scheduled"
+  type?: "queue" | "scheduled"
+  messages?: Array<{
+    _id?: string
+    senderRole: "DOCTOR" | "PATIENT"
+    senderName?: string
+    message: string
+    type?: "text" | "file"
+    fileName?: string
+    timestamp: string
+  }>
 }
 
 interface ChatMessage {
@@ -30,160 +41,215 @@ interface ChatMessage {
   fileName?: string
 }
 
-const SIGNALING_SERVER_URL = "http://localhost:4000"; // or your LAN IP
-
 export default function ConsultationPage({ params }: { params: { appointmentId: string } }) {
   const [consultationData, setConsultationData] = useState<ConsultationData | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [consentGiven, setConsentGiven] = useState(false)
   const [isVideoEnabled, setIsVideoEnabled] = useState(true)
   const [isAudioEnabled, setIsAudioEnabled] = useState(true)
-  const [isChatOpen, setIsChatOpen] = useState(false)
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
   const [newMessage, setNewMessage] = useState("")
   const [callDuration, setCallDuration] = useState(0)
   const [callStatus, setCallStatus] = useState<"connecting" | "connected" | "ended">("connecting")
+  const [mediaError, setMediaError] = useState<string | null>(null)
 
   const localVideoRef = useRef<HTMLVideoElement>(null)
   const remoteVideoRef = useRef<HTMLVideoElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
 
-  // WebRTC/Socket refs
   const socketRef = useRef<Socket | null>(null)
   const pcRef = useRef<RTCPeerConnection | null>(null)
-  const [isCaller, setIsCaller] = useState(false)
+  const localStreamRef = useRef<MediaStream | null>(null)
+  const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([])
 
-   // --- Fetch consultation data from backend ---
   useEffect(() => {
     const fetchConsultation = async () => {
+      const token = localStorage.getItem("authToken")
       try {
-        const res = await fetch(`http://localhost:3001/api/consultations/${params.appointmentId}`)
+        const res = await fetch(`${API_BASE_URL}/consultations/${params.appointmentId}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        })
         if (res.ok) {
           const data = await res.json()
           setConsultationData(data)
+          if (Array.isArray(data.messages)) {
+            setChatMessages(
+              data.messages.map((m: any, idx: number) => ({
+                id: m._id || `${idx}-${m.timestamp}`,
+                sender: m.senderRole === "DOCTOR" ? "doctor" : "patient",
+                message: m.message,
+                timestamp: m.timestamp || new Date().toISOString(),
+                type: m.type === "file" ? "file" : "text",
+                fileName: m.fileName,
+              })),
+            )
+          }
         } else {
-          router.push("/dashboard")
+          setLoadError("Consultation room not found or unauthorized.")
         }
-      } catch (e) {
-        router.push("/dashboard")
+      } catch {
+        setLoadError("Failed to connect to consultation server.")
       }
     }
     fetchConsultation()
-  }, [params.appointmentId, router])
+  }, [params.appointmentId])
 
-  // --- WebRTC signaling & media setup ---
   useEffect(() => {
-    if (!consultationData) return
+    if (!consultationData || !consentGiven) return
 
-    socketRef.current = io(SIGNALING_SERVER_URL)
+    let isMounted = true
     const roomId = consultationData.appointmentId
-    socketRef.current.emit("join-room", roomId)
-
-    socketRef.current.on("user-joined", async () => {
-      setIsCaller(true)
-    })
-
-    socketRef.current.on("offer", async (offer) => {
-      if (!pcRef.current) return
-      await pcRef.current.setRemoteDescription(new RTCSessionDescription(offer))
-      const answer = await pcRef.current.createAnswer()
-      await pcRef.current.setLocalDescription(answer)
-      socketRef.current?.emit("answer", roomId, answer)
-      setCallStatus("connected")
-    })
-
-    socketRef.current.on("answer", async (answer) => {
-      if (!pcRef.current) return
-      await pcRef.current.setRemoteDescription(new RTCSessionDescription(answer))
-      setCallStatus("connected")
-    })
-
-    socketRef.current.on("candidate", async (candidate) => {
-      try {
-        await pcRef.current?.addIceCandidate(new RTCIceCandidate(candidate))
-      } catch (err) {
-        // ignore
-      }
-    })
-
-    // Start call timer
     const timer = setInterval(() => {
       setCallDuration((prev) => prev + 1)
     }, 1000)
 
-    // Setup local media and peer connection
-    const startMedia = async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
-        if (localVideoRef.current) localVideoRef.current.srcObject = stream
-
-        pcRef.current = new RTCPeerConnection({
-          iceServers: [
-            { urls: "stun:stun.l.google.com:19302" },
-          ],
-        })
-
-        // Add local stream tracks to PeerConnection
-        stream.getTracks().forEach(track => pcRef.current?.addTrack(track, stream))
-
-        pcRef.current.onicecandidate = (event) => {
-          if (event.candidate) {
-            socketRef.current?.emit("candidate", roomId, event.candidate)
+    const flushPendingCandidates = async () => {
+      const pc = pcRef.current
+      if (!pc || !pc.remoteDescription) return
+      while (pendingCandidatesRef.current.length > 0) {
+        const candidate = pendingCandidatesRef.current.shift()
+        if (candidate) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate))
+          } catch {
+            // ignore stale ICE candidate
           }
         }
-
-        pcRef.current.ontrack = (event) => {
-          if (remoteVideoRef.current) {
-            remoteVideoRef.current.srcObject = event.streams[0]
-          }
-        }
-
-        // If this client is the caller, create and send offer
-        if (isCaller) {
-          const offer = await pcRef.current.createOffer()
-          await pcRef.current.setLocalDescription(offer)
-          socketRef.current?.emit("offer", roomId, offer)
-        }
-      } catch (error) {
-        console.error("Error accessing media devices:", error)
       }
     }
 
-    startMedia()
+    const setupCall = async () => {
+      const pc = new RTCPeerConnection({
+        iceServers: getIceServers(),
+      })
+      pcRef.current = pc
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          socketRef.current?.emit("candidate", roomId, event.candidate)
+        }
+      }
+
+      pc.ontrack = (event) => {
+        if (remoteVideoRef.current && event.streams[0]) {
+          remoteVideoRef.current.srcObject = event.streams[0]
+        }
+        setCallStatus("connected")
+      }
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "connected") {
+          setCallStatus("connected")
+        }
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+        if (!isMounted) {
+          stream.getTracks().forEach((t) => t.stop())
+          return
+        }
+        localStreamRef.current = stream
+        if (localVideoRef.current) localVideoRef.current.srcObject = stream
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream))
+      } catch {
+        setMediaError("Camera/microphone access unavailable. Chat remains active.")
+      }
+
+      const token = localStorage.getItem("authToken")
+      const socket = io(SOCKET_URL, { auth: { token } })
+      socketRef.current = socket
+
+      socket.on("user-joined", async () => {
+        if (!pcRef.current) return
+        try {
+          const offer = await pcRef.current.createOffer()
+          await pcRef.current.setLocalDescription(offer)
+          socket.emit("offer", roomId, offer)
+        } catch {
+          // ignore
+        }
+      })
+
+      socket.on("offer", async (offer: RTCSessionDescriptionInit) => {
+        if (!pcRef.current) return
+        try {
+          await pcRef.current.setRemoteDescription(new RTCSessionDescription(offer))
+          await flushPendingCandidates()
+          const answer = await pcRef.current.createAnswer()
+          await pcRef.current.setLocalDescription(answer)
+          socket.emit("answer", roomId, answer)
+          setCallStatus("connected")
+        } catch {
+          // ignore
+        }
+      })
+
+      socket.on("answer", async (answer: RTCSessionDescriptionInit) => {
+        if (!pcRef.current) return
+        try {
+          await pcRef.current.setRemoteDescription(new RTCSessionDescription(answer))
+          await flushPendingCandidates()
+          setCallStatus("connected")
+        } catch {
+          // ignore
+        }
+      })
+
+      socket.on("candidate", async (candidate: RTCIceCandidateInit) => {
+        if (!pcRef.current) return
+        if (pcRef.current.remoteDescription) {
+          try {
+            await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate))
+          } catch {
+            // ignore
+          }
+        } else {
+          pendingCandidatesRef.current.push(candidate)
+        }
+      })
+
+      socket.on("chat-message", (incoming: ChatMessage) => {
+        setChatMessages((prev) => [...prev, incoming])
+      })
+
+      socket.on("user-left", () => {
+        setCallStatus("connecting")
+      })
+
+      socket.emit("join-room", roomId)
+    }
+
+    setupCall()
 
     return () => {
+      isMounted = false
       clearInterval(timer)
-      cleanupWebRTC()
+      socketRef.current?.emit("leave-room", roomId)
       socketRef.current?.disconnect()
+      localStreamRef.current?.getTracks().forEach((t) => t.stop())
       pcRef.current?.close()
     }
-    // eslint-disable-next-line
-  }, [consultationData, isCaller])
+  }, [consultationData, consentGiven])
 
-  // --- Helper functions ---
-  const cleanupWebRTC = () => {
-    if (localVideoRef.current?.srcObject) {
-      const stream = localVideoRef.current.srcObject as MediaStream
-      stream.getTracks().forEach((track) => track.stop())
-      localVideoRef.current.srcObject = null
+  const handleGiveConsent = async () => {
+    setConsentGiven(true)
+    const token = localStorage.getItem("authToken")
+    if (token) {
+      fetch(`${API_BASE_URL}/consultations/${params.appointmentId}/consent`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {})
     }
-    if (remoteVideoRef.current?.srcObject) {
-      const stream = remoteVideoRef.current.srcObject as MediaStream
-      stream.getTracks().forEach((track) => track.stop())
-      remoteVideoRef.current.srcObject = null
-    }
-    pcRef.current?.close()
   }
 
   const toggleVideo = () => {
     setIsVideoEnabled((prev) => {
       const enabled = !prev
-      if (localVideoRef.current?.srcObject) {
-        const stream = localVideoRef.current.srcObject as MediaStream
-        const videoTrack = stream.getVideoTracks()[0]
-        if (videoTrack) {
-          videoTrack.enabled = enabled
-        }
-      }
+      localStreamRef.current?.getVideoTracks().forEach((track) => {
+        track.enabled = enabled
+      })
       return enabled
     })
   }
@@ -191,106 +257,121 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
   const toggleAudio = () => {
     setIsAudioEnabled((prev) => {
       const enabled = !prev
-      if (localVideoRef.current?.srcObject) {
-        const stream = localVideoRef.current.srcObject as MediaStream
-        const audioTrack = stream.getAudioTracks()[0]
-        if (audioTrack) {
-          audioTrack.enabled = enabled
-        }
-      }
+      localStreamRef.current?.getAudioTracks().forEach((track) => {
+        track.enabled = enabled
+      })
       return enabled
     })
   }
 
-  const endCall = () => {
+  const endCall = async () => {
     setCallStatus("ended")
-    cleanupWebRTC()
+    localStreamRef.current?.getTracks().forEach((t) => t.stop())
+    pcRef.current?.close()
+    socketRef.current?.emit("leave-room", params.appointmentId)
+    socketRef.current?.disconnect()
 
-    // Save consultation record
+    const token = localStorage.getItem("authToken")
+    if (token) {
+      await fetch(`${API_BASE_URL}/consultations/${params.appointmentId}/end`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {})
+    }
+
     const consultationRecord = {
       id: params.appointmentId,
-      doctorName: consultationData?.doctorName,
+      doctorId: consultationData?.doctorId,
+      doctorName: consultationData?.doctorName || "Doctor",
       date: new Date().toISOString().split("T")[0],
       duration: formatDuration(callDuration),
-      type: consultationData?.type,
+      type: consultationData?.type || "scheduled",
       status: "completed",
     }
 
     const existingRecords = JSON.parse(localStorage.getItem("consultationHistory") || "[]")
     existingRecords.push(consultationRecord)
     localStorage.setItem("consultationHistory", JSON.stringify(existingRecords))
-
-    // Clean up current consultation
     localStorage.removeItem("currentConsultation")
     localStorage.removeItem("currentQueue")
 
-    // Redirect to dashboard
     setTimeout(() => {
       router.push("/dashboard?success=consultation-completed")
-    }, 2000)
+    }, 1500)
   }
 
-  const sendMessage = () => {
-    if (newMessage.trim()) {
-      const message: ChatMessage = {
-        id: Date.now().toString(),
-        sender: "patient",
-        message: newMessage.trim(),
-        timestamp: new Date().toISOString(),
-        type: "text",
-      }
+  const sendMessage = async () => {
+    if (!newMessage.trim()) return
+    const msg: ChatMessage = {
+      id: Date.now().toString(),
+      sender: "patient",
+      message: newMessage.trim(),
+      timestamp: new Date().toISOString(),
+      type: "text",
+    }
+    setChatMessages((prev) => [...prev, msg])
+    setNewMessage("")
+    socketRef.current?.emit("chat-message", params.appointmentId, msg)
 
-      setChatMessages((prev) => [...prev, message])
-      setNewMessage("")
-
-      // Simulate doctor response after 2 seconds
-      setTimeout(() => {
-        const responses = [
-          "I understand. Can you tell me more about that?",
-          "That's helpful information. Any other symptoms?",
-          "I see. Let me check your medical history.",
-          "Thank you for sharing that. I'll make a note.",
-          "Based on what you've told me, I recommend...",
-        ]
-
-        const doctorResponse: ChatMessage = {
-          id: (Date.now() + 1).toString(),
-          sender: "doctor",
-          message: responses[Math.floor(Math.random() * responses.length)],
-          timestamp: new Date().toISOString(),
-          type: "text",
-        }
-
-        setChatMessages((prev) => [...prev, doctorResponse])
-      }, 2000)
+    const token = localStorage.getItem("authToken")
+    if (token) {
+      fetch(`${API_BASE_URL}/consultations/${params.appointmentId}/messages`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ message: msg.message, type: "text" }),
+      }).catch(() => {})
     }
   }
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
-    if (file) {
-      const message: ChatMessage = {
-        id: Date.now().toString(),
-        sender: "patient",
-        message: `Uploaded: ${file.name}`,
-        timestamp: new Date().toISOString(),
-        type: "file",
-        fileName: file.name,
-      }
-
-      setChatMessages((prev) => [...prev, message])
-
-      // Reset file input
-      if (fileInputRef.current) {
-        fileInputRef.current.value = ""
-      }
+    if (!file) return
+    const msg: ChatMessage = {
+      id: Date.now().toString(),
+      sender: "patient",
+      message: `Shared file: ${file.name}`,
+      timestamp: new Date().toISOString(),
+      type: "file",
+      fileName: file.name,
     }
+    setChatMessages((prev) => [...prev, msg])
+    socketRef.current?.emit("chat-message", params.appointmentId, msg)
+
+    const token = localStorage.getItem("authToken")
+    if (token) {
+      fetch(`${API_BASE_URL}/consultations/${params.appointmentId}/messages`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ message: msg.message, type: "file", fileName: file.name }),
+      }).catch(() => {})
+    }
+
+    if (fileInputRef.current) fileInputRef.current.value = ""
   }
 
   const formatDuration = (seconds: number) => {
     const mins = Math.floor(seconds / 60)
     const secs = seconds % 60
     return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`
+  }
+
+  if (loadError) {
+    return (
+      <AuthGuard>
+        <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-white to-blue-50 p-4">
+          <div className="text-center space-y-4">
+            <p className="text-red-600 font-semibold">{loadError}</p>
+            <Button onClick={() => router.push("/dashboard")}>Back to Dashboard</Button>
+          </div>
+        </div>
+      </AuthGuard>
+    )
   }
 
   if (!consultationData) {
@@ -300,6 +381,43 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
           <div className="text-center">
             <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
             <p className="text-gray-600">Loading consultation...</p>
+          </div>
+        </div>
+      </AuthGuard>
+    )
+  }
+
+  if (!consentGiven) {
+    return (
+      <AuthGuard>
+        <div className="min-h-screen bg-gradient-to-b from-white to-blue-50">
+          <GovernmentHeader />
+          <div className="container mx-auto px-4 py-12 max-w-xl">
+            <Card className="border-2 border-blue-100 shadow-lg">
+              <CardHeader className="text-center">
+                <div className="w-14 h-14 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-3">
+                  <ShieldCheck className="w-7 h-7 text-blue-700" />
+                </div>
+                <CardTitle className="text-blue-900">Telemedicine Consultation Consent</CardTitle>
+                <CardDescription>
+                  Before joining your video call with {consultationData.doctorName || "the doctor"}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 text-sm text-gray-700">
+                <p>
+                  By proceeding, you consent to a secure 1:1 teleconsultation and allow access to your camera and
+                  microphone for medical evaluation. For life-threatening emergencies, please call <strong>108</strong>.
+                </p>
+                <div className="flex gap-3 pt-2">
+                  <Button variant="outline" className="flex-1" onClick={() => router.push("/dashboard")}>
+                    Cancel
+                  </Button>
+                  <Button className="flex-1 bg-orange-500 hover:bg-orange-600 text-white" onClick={handleGiveConsent}>
+                    I Consent & Join Call
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           </div>
         </div>
       </AuthGuard>
@@ -320,17 +438,14 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
                   </div>
                   <h2 className="text-2xl font-bold text-blue-900 mb-4">Consultation Completed</h2>
                   <p className="text-gray-600 mb-6">
-                    Your consultation with {consultationData.doctorName} has ended successfully.
+                    Your consultation with {consultationData.doctorName || "Doctor"} has ended.
                   </p>
                   <div className="bg-blue-50 p-4 rounded-lg border border-blue-200 mb-6">
                     <p className="text-sm text-blue-700">
                       <strong>Duration:</strong> {formatDuration(callDuration)}
                     </p>
                   </div>
-                  <p className="text-sm text-gray-600">
-                    You'll be redirected to your dashboard shortly. Your consultation record and any prescriptions will
-                    be available in your medical records.
-                  </p>
+                  <p className="text-sm text-gray-600">Redirecting to your dashboard...</p>
                 </CardContent>
               </Card>
             </div>
@@ -346,40 +461,37 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
         <GovernmentHeader />
 
         <div className="container mx-auto px-4 py-4">
-          <div className="grid lg:grid-cols-4 gap-4 h-[calc(100vh-120px)]">
-            {/* Main Video Area */}
-            <div className="lg:col-span-3 space-y-4  flex justify-center gap-4">
-              {/* Doctor's Video */}
-              <Card className="border-2 border-gray-700 bg-gray-800 h-2/3">
+          {mediaError && (
+            <div className="mb-3 rounded bg-yellow-900/60 border border-yellow-600 px-4 py-2 text-xs text-yellow-200">
+              {mediaError}
+            </div>
+          )}
+
+          <div className="grid lg:grid-cols-4 gap-4 h-[calc(100vh-140px)]">
+            <div className="lg:col-span-3 grid md:grid-cols-2 gap-4">
+              <Card className="border-2 border-gray-700 bg-gray-800">
                 <CardContent className="p-4 h-full">
-                  <div className="relative h-full bg-gray-900 rounded-lg overflow-hidden">
-                    {callStatus === "connecting" ? (
-                      <div className="flex items-center justify-center h-full">
+                  <div className="relative h-full min-h-[300px] bg-gray-900 rounded-lg overflow-hidden">
+                    <video
+                      ref={remoteVideoRef}
+                      autoPlay
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                    {callStatus === "connecting" && (
+                      <div className="absolute inset-0 flex items-center justify-center bg-gray-900/80">
                         <div className="text-center text-white">
-                          <div className="w-12 h-12 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-                          <p className="text-lg">Connecting to {consultationData.doctorName}...</p>
-                          <p className="text-sm text-gray-400 mt-2">Please wait while we establish the connection</p>
+                          <div className="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+                          <p className="text-base">Waiting for {consultationData.doctorName || "Doctor"}...</p>
                         </div>
                       </div>
-                    ) : (
-                      <>
-                        <video
-                          ref={remoteVideoRef}
-                          autoPlay
-                          playsInline
-                          className="w-full h-full object-cover"
-                          style={{ transform: "scaleX(-1)" }}
-                        />
-                        <div className="absolute top-4 left-4">
-                          <Badge className="bg-green-600 text-white">
-                            <User className="w-3 h-3 mr-1" />
-                            {consultationData.doctorName}
-                          </Badge>
-                        </div>
-                      </>
                     )}
-
-                    {/* Call Duration */}
+                    <div className="absolute top-4 left-4">
+                      <Badge className="bg-green-600 text-white">
+                        <User className="w-3 h-3 mr-1" />
+                        {consultationData.doctorName || "Doctor"}
+                      </Badge>
+                    </div>
                     <div className="absolute top-4 right-4">
                       <Badge className="bg-gray-800 text-white">
                         <Clock className="w-3 h-3 mr-1" />
@@ -390,10 +502,9 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
                 </CardContent>
               </Card>
 
-              {/* Patient's Video (Picture-in-Picture) */}
-              <Card className="border-2 border-gray-700 bg-gray-800 h-2/3">
+              <Card className="border-2 border-gray-700 bg-gray-800">
                 <CardContent className="p-4 h-full">
-                  <div className="relative h-full bg-gray-900 rounded-lg overflow-hidden">
+                  <div className="relative h-full min-h-[300px] bg-gray-900 rounded-lg overflow-hidden">
                     <video
                       ref={localVideoRef}
                       autoPlay
@@ -418,18 +529,19 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
               </Card>
             </div>
 
-            {/* Chat Panel */}
             <div className="lg:col-span-1">
-              <Card className="border-2 border-gray-700 bg-gray-800 h-full">
+              <Card className="border-2 border-gray-700 bg-gray-800 h-full flex flex-col">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-white flex items-center">
                     <MessageCircle className="w-5 h-5 mr-2" />
                     Chat
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="p-4 h-full flex flex-col">
-                  {/* Messages */}
+                <CardContent className="p-4 flex-1 flex flex-col overflow-hidden">
                   <div className="flex-1 overflow-y-auto space-y-3 mb-4">
+                    {chatMessages.length === 0 && (
+                      <p className="text-xs text-gray-400 text-center pt-4">No messages yet.</p>
+                    )}
                     {chatMessages.map((message) => (
                       <div
                         key={message.id}
@@ -443,7 +555,7 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
                           {message.type === "file" ? (
                             <div className="flex items-center space-x-2">
                               <Upload className="w-4 h-4" />
-                              <span>{message.fileName}</span>
+                              <span>{message.fileName || message.message}</span>
                             </div>
                           ) : (
                             <p>{message.message}</p>
@@ -459,7 +571,6 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
                     ))}
                   </div>
 
-                  {/* Message Input */}
                   <div className="space-y-2">
                     <div className="flex space-x-2">
                       <Input
@@ -467,13 +578,13 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
                         onChange={(e) => setNewMessage(e.target.value)}
                         placeholder="Type a message..."
                         className="flex-1 bg-gray-700 border-gray-600 text-white"
-                        onKeyPress={(e) => e.key === "Enter" && sendMessage()}
+                        onKeyDown={(e) => e.key === "Enter" && sendMessage()}
                       />
                       <Button onClick={sendMessage} size="sm" className="bg-orange-500 hover:bg-orange-600">
                         <Send className="w-4 h-4" />
                       </Button>
                     </div>
-                    <div className="flex space-x-2">
+                    <div>
                       <input
                         ref={fileInputRef}
                         type="file"
@@ -485,10 +596,10 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
                         onClick={() => fileInputRef.current?.click()}
                         variant="outline"
                         size="sm"
-                        className="flex-1 border-gray-600 text-gray-300 hover:bg-gray-700"
+                        className="w-full border-gray-600 text-gray-300 hover:bg-gray-700 bg-transparent"
                       >
                         <Upload className="w-4 h-4 mr-2" />
-                        Upload File
+                        Share File Name
                       </Button>
                     </div>
                   </div>
@@ -497,10 +608,9 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
             </div>
           </div>
 
-          {/* Control Bar */}
           <div className="fixed bottom-4 left-1/2 transform -translate-x-1/2">
             <Card className="border-2 border-gray-700 bg-gray-800">
-              <CardContent className="p-4">
+              <CardContent className="p-3">
                 <div className="flex items-center space-x-4">
                   <Button
                     onClick={toggleVideo}

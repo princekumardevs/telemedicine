@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -9,6 +9,7 @@ import { GovernmentHeader } from "@/components/ui/government-header"
 import { AuthGuard } from "@/components/auth/auth-guard"
 import { MapPin, Search, Phone, Clock, ArrowLeft, Navigation, Star } from "lucide-react"
 import Link from "next/link"
+import { API_BASE_URL } from "@/lib/api"
 
 interface CSCCenter {
   id: string
@@ -23,99 +24,64 @@ interface CSCCenter {
   isOpen: boolean
 }
 
-const mockCSCCenters: CSCCenter[] = [
-  {
-    id: "1",
-    name: "Jan Aushadhi Common Service Center",
-    address: "123 Main Street, Sector 15, New Delhi",
-    pincode: "110001",
-    phone: "+91-11-2345-6789",
-    distance: "2.3 km",
-    openHours: "9:00 AM - 6:00 PM",
-    services: ["Telemedicine", "Digital Services", "Medicine", "Health Checkup"],
-    rating: 4.5,
-    isOpen: true,
-  },
-  {
-    id: "2",
-    name: "Digital India CSC Center",
-    address: "456 Gandhi Road, Central Delhi",
-    pincode: "110002",
-    phone: "+91-11-3456-7890",
-    distance: "3.7 km",
-    openHours: "8:00 AM - 8:00 PM",
-    services: ["Telemedicine", "Digital Services", "Document Services"],
-    rating: 4.2,
-    isOpen: true,
-  },
-  {
-    id: "3",
-    name: "Bharat Sanchar CSC",
-    address: "789 Nehru Place, South Delhi",
-    pincode: "110019",
-    phone: "+91-11-4567-8901",
-    distance: "5.1 km",
-    openHours: "10:00 AM - 5:00 PM",
-    services: ["Telemedicine", "Banking", "Insurance"],
-    rating: 4.0,
-    isOpen: false,
-  },
-  {
-    id: "4",
-    name: "Seva Kendra CSC Center",
-    address: "321 Lajpat Nagar, East Delhi",
-    pincode: "110024",
-    phone: "+91-11-5678-9012",
-    distance: "6.8 km",
-    openHours: "9:00 AM - 7:00 PM",
-    services: ["Telemedicine", "Health Services", "Government Schemes"],
-    rating: 4.3,
-    isOpen: true,
-  },
-]
-
 export default function CSCFinderPage() {
   const [searchQuery, setSearchQuery] = useState("")
-  const [centers, setCenters] = useState<CSCCenter[]>(mockCSCCenters)
-  const [filteredCenters, setFilteredCenters] = useState<CSCCenter[]>(mockCSCCenters)
-  const [userLocation, setUserLocation] = useState<string>("")
+  const [centers, setCenters] = useState<CSCCenter[]>([])
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    // Get user's location (simplified)
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          setUserLocation("Current Location")
-        },
-        (error) => {
-          console.error("Error getting location:", error)
-        },
-      )
+  const fetchCenters = useCallback(async (query: string, location: { lat: number; lng: number } | null) => {
+    setLoading(true)
+    setError(null)
+    try {
+      const params = new URLSearchParams()
+      if (query.trim()) params.set("q", query.trim())
+      if (location) {
+        params.set("lat", String(location.lat))
+        params.set("lng", String(location.lng))
+      }
+      const res = await fetch(`${API_BASE_URL}/csc?${params.toString()}`)
+      if (!res.ok) {
+        setError("Failed to load CSC centers.")
+        setCenters([])
+        return
+      }
+      const data = await res.json()
+      setCenters(data.centers || [])
+    } catch {
+      setError("Network error while loading CSC centers.")
+      setCenters([])
+    } finally {
+      setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    // Filter centers based on search query
-    if (searchQuery) {
-      const filtered = centers.filter(
-        (center) =>
-          center.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          center.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          center.pincode.includes(searchQuery),
+    let resolved = false
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          resolved = true
+          const loc = { lat: position.coords.latitude, lng: position.coords.longitude }
+          setCoords(loc)
+          fetchCenters("", loc)
+        },
+        () => {
+          if (!resolved) fetchCenters("", null)
+        },
+        { timeout: 4000 },
       )
-      setFilteredCenters(filtered)
     } else {
-      setFilteredCenters(centers)
+      fetchCenters("", null)
     }
-  }, [searchQuery, centers])
+  }, [fetchCenters])
 
   const handleSearch = () => {
-    // In a real app, this would make an API call to search CSC centers
-    console.log("Searching for CSC centers near:", searchQuery)
+    fetchCenters(searchQuery, coords)
   }
 
   const getDirections = (center: CSCCenter) => {
-    // In a real app, this would open maps with directions
     const mapsUrl = `https://www.google.com/maps/search/${encodeURIComponent(center.address)}`
     window.open(mapsUrl, "_blank")
   }
@@ -140,21 +106,20 @@ export default function CSCFinderPage() {
               <p className="text-gray-600">Locate nearest Common Service Centers for assisted healthcare services</p>
             </div>
 
-            {/* Search Section */}
             <Card className="border-2 border-blue-100 mb-8">
               <CardHeader>
                 <CardTitle className="text-blue-900">Search CSC Centers</CardTitle>
-                <CardDescription>Enter your location, PIN code, or area name to find nearby centers</CardDescription>
+                <CardDescription>Enter your city, state, PIN code, or area name to find nearby centers</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="flex space-x-4">
                   <div className="flex-1">
                     <Input
-                      placeholder="Enter PIN code, area name, or address..."
+                      placeholder="Enter PIN code, city, state, or address..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       className="py-3"
-                      onKeyPress={(e) => e.key === "Enter" && handleSearch()}
+                      onKeyDown={(e) => e.key === "Enter" && handleSearch()}
                     />
                   </div>
                   <Button onClick={handleSearch} className="bg-orange-500 hover:bg-orange-600 text-white px-6">
@@ -163,157 +128,127 @@ export default function CSCFinderPage() {
                   </Button>
                 </div>
 
-                {userLocation && (
-                  <div className="mt-4 flex items-center text-sm text-gray-600">
+                {coords && (
+                  <div className="mt-4 flex items-center text-sm text-green-700">
                     <Navigation className="w-4 h-4 mr-2" />
-                    <span>Using your current location for better results</span>
+                    <span>Sorted by real-time distance from your current location</span>
                   </div>
                 )}
               </CardContent>
             </Card>
 
-            {/* Results Summary */}
+            {error && (
+              <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                {error}
+              </div>
+            )}
+
             <div className="flex items-center justify-between mb-6">
               <p className="text-gray-600">
-                Found {filteredCenters.length} CSC center{filteredCenters.length !== 1 ? "s" : ""}
-                {searchQuery && ` near "${searchQuery}"`}
+                Found {centers.length} CSC center{centers.length !== 1 ? "s" : ""}
+                {searchQuery && ` matching "${searchQuery}"`}
               </p>
               <div className="flex items-center space-x-2 text-sm text-gray-600">
                 <MapPin className="w-4 h-4" />
-                <span>Sorted by distance</span>
+                <span>{coords ? "Sorted by distance" : "All centers"}</span>
               </div>
             </div>
 
-            {/* CSC Centers List */}
-            <div className="space-y-6">
-              {filteredCenters.map((center) => (
-                <Card key={center.id} className="border-2 border-blue-100 hover:border-orange-200 transition-colors">
-                  <CardContent className="p-6">
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="flex-1">
-                        <div className="flex items-center space-x-3 mb-2">
-                          <h3 className="text-xl font-semibold text-blue-900">{center.name}</h3>
-                          <Badge className={center.isOpen ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}>
-                            {center.isOpen ? "Open" : "Closed"}
-                          </Badge>
-                        </div>
-
-                        <div className="space-y-2 text-sm text-gray-600 mb-4">
-                          <div className="flex items-center">
-                            <MapPin className="w-4 h-4 mr-2" />
-                            <span>{center.address}</span>
-                          </div>
-                          <div className="flex items-center space-x-4">
-                            <div className="flex items-center">
-                              <Phone className="w-4 h-4 mr-2" />
-                              <span>{center.phone}</span>
-                            </div>
-                            <div className="flex items-center">
-                              <Clock className="w-4 h-4 mr-2" />
-                              <span>{center.openHours}</span>
-                            </div>
-                            <div className="flex items-center">
-                              <Star className="w-4 h-4 mr-1 text-yellow-500" />
-                              <span>{center.rating}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-2 mb-4">
-                          {center.services.map((service) => (
-                            <Badge key={service} variant="outline" className="text-xs">
-                              {service}
+            {loading ? (
+              <div className="text-center py-8 text-blue-800">Loading CSC centers...</div>
+            ) : (
+              <div className="space-y-6">
+                {centers.map((center) => (
+                  <Card key={center.id} className="border-2 border-blue-100 hover:border-orange-200 transition-colors">
+                    <CardContent className="p-6">
+                      <div className="flex items-start justify-between mb-4">
+                        <div className="flex-1">
+                          <div className="flex items-center space-x-3 mb-2">
+                            <h3 className="text-xl font-semibold text-blue-900">{center.name}</h3>
+                            <Badge className={center.isOpen ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}>
+                              {center.isOpen ? "Open" : "Closed"}
                             </Badge>
-                          ))}
+                          </div>
+
+                          <div className="space-y-2 text-sm text-gray-600 mb-4">
+                            <div className="flex items-center">
+                              <MapPin className="w-4 h-4 mr-2" />
+                              <span>{center.address} ({center.pincode})</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-4">
+                              <div className="flex items-center">
+                                <Phone className="w-4 h-4 mr-2" />
+                                <span>{center.phone}</span>
+                              </div>
+                              <div className="flex items-center">
+                                <Clock className="w-4 h-4 mr-2" />
+                                <span>{center.openHours}</span>
+                              </div>
+                              <div className="flex items-center">
+                                <Star className="w-4 h-4 mr-1 text-yellow-500" />
+                                <span>{center.rating}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2 mb-4">
+                            {center.services.map((service) => (
+                              <Badge key={service} variant="outline" className="text-xs">
+                                {service}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-end space-y-2">
+                          <Badge className="bg-blue-100 text-blue-800 border-blue-200">{center.distance}</Badge>
+                          <div className="flex space-x-2">
+                            <Button
+                              size="sm"
+                              onClick={() => getDirections(center)}
+                              className="bg-green-600 hover:bg-green-700 text-white"
+                            >
+                              <Navigation className="w-4 h-4 mr-1" />
+                              Directions
+                            </Button>
+                            <Button
+                              size="sm"
+                              onClick={() => callCenter(center.phone)}
+                              variant="outline"
+                              className="border-blue-300 text-blue-900 bg-transparent"
+                            >
+                              <Phone className="w-4 h-4 mr-1" />
+                              Call
+                            </Button>
+                          </div>
                         </div>
                       </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
 
-                      <div className="flex flex-col items-end space-y-2">
-                        <Badge className="bg-blue-100 text-blue-800 border-blue-200">{center.distance}</Badge>
-                        <div className="flex space-x-2">
-                          <Button
-                            size="sm"
-                            onClick={() => getDirections(center)}
-                            className="bg-green-600 hover:bg-green-700 text-white"
-                          >
-                            <Navigation className="w-4 h-4 mr-1" />
-                            Directions
-                          </Button>
-                          <Button
-                            size="sm"
-                            onClick={() => callCenter(center.phone)}
-                            variant="outline"
-                            className="border-blue-300 text-blue-900 bg-transparent"
-                          >
-                            <Phone className="w-4 h-4 mr-1" />
-                            Call
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
-                      <h4 className="font-semibold text-blue-900 mb-2">Available Services</h4>
-                      <div className="grid md:grid-cols-2 gap-2 text-sm text-blue-700">
-                        <div>• Telemedicine consultations</div>
-                        <div>• Digital health records</div>
-                        <div>• Medicine procurement</div>
-                        <div>• Health insurance services</div>
-                        <div>• Government health schemes</div>
-                        <div>• Emergency medical assistance</div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-
-            {filteredCenters.length === 0 && (
+            {!loading && centers.length === 0 && (
               <Card className="border-2 border-blue-100">
                 <CardContent className="p-12 text-center">
                   <MapPin className="w-12 h-12 text-gray-400 mx-auto mb-4" />
                   <h3 className="text-lg font-semibold text-gray-700 mb-2">No CSC centers found</h3>
                   <p className="text-gray-600 mb-4">
-                    Try searching with a different location or PIN code, or contact our helpline for assistance.
+                    Try searching with a different city, state, or PIN code.
                   </p>
-                  <Button onClick={() => setSearchQuery("")} className="bg-orange-500 hover:bg-orange-600 text-white">
-                    Clear Search
+                  <Button
+                    onClick={() => {
+                      setSearchQuery("")
+                      fetchCenters("", coords)
+                    }}
+                    className="bg-orange-500 hover:bg-orange-600 text-white"
+                  >
+                    Reset Search
                   </Button>
                 </CardContent>
               </Card>
             )}
-
-            {/* Help Section */}
-            <Card className="border-2 border-blue-100 mt-8">
-              <CardHeader>
-                <CardTitle className="text-blue-900">Need Help?</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div>
-                    <h4 className="font-semibold text-blue-900 mb-2">CSC Helpline</h4>
-                    <p className="text-sm text-gray-600 mb-2">
-                      Call our 24/7 helpline for assistance in finding the nearest CSC center
-                    </p>
-                    <Button
-                      onClick={() => callCenter("1800-123-4567")}
-                      variant="outline"
-                      className="border-green-300 text-green-700 bg-transparent"
-                    >
-                      <Phone className="w-4 h-4 mr-2" />
-                      1800-123-4567
-                    </Button>
-                  </div>
-                  <div>
-                    <h4 className="font-semibold text-blue-900 mb-2">What is a CSC?</h4>
-                    <p className="text-sm text-gray-600">
-                      Common Service Centers provide digital services including telemedicine, government schemes, and
-                      healthcare assistance in rural and urban areas across India.
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
           </div>
         </div>
       </div>

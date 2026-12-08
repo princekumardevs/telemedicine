@@ -10,10 +10,11 @@ import { GovernmentHeader } from "@/components/ui/government-header"
 import { Phone, Shield, ArrowLeft } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api"
+import { API_BASE_URL } from "@/lib/api"
+import { useLanguage } from "@/components/language-context"
 
 export default function LoginPage() {
+  const { t } = useLanguage()
   const [step, setStep] = useState<"phone" | "otp">("phone")
   const [phoneNumber, setPhoneNumber] = useState("")
   const [otp, setOtp] = useState("")
@@ -40,7 +41,7 @@ export default function LoginPage() {
       })
       const data = await res.json()
       if (!res.ok) {
-        setError(data?.message || "Failed to send OTP. Please try again.")
+        setError(data?.error || data?.message || "Failed to send OTP. Please try again.")
       } else {
         setStep("otp")
       }
@@ -71,19 +72,19 @@ export default function LoginPage() {
       const data = await res.json()
 
       if (!res.ok) {
-        setError(data?.message || "Invalid OTP. Please try again.")
+        setError(data?.error || data?.message || "Invalid OTP. Please try again.")
         return
       }
 
-      // Save auth token and user info
+      const patientProfile = data.patient || data.user
       localStorage.setItem("authToken", data.token)
       localStorage.setItem("userPhone", phoneNumber)
-      if (data.patient) {
-        localStorage.setItem("userProfile", JSON.stringify(data.patient))
+      if (patientProfile) {
+        localStorage.setItem("userProfile", JSON.stringify(patientProfile))
       }
 
       // If profile is incomplete, go to /profile; else, /dashboard
-      if (!data.patient?.name || !data.patient?.age || !data.patient?.gender) {
+      if (!patientProfile?.name || (!patientProfile?.dob && !patientProfile?.age) || !patientProfile?.gender) {
         router.push("/profile")
       } else {
         router.push("/dashboard")
@@ -106,8 +107,8 @@ export default function LoginPage() {
               <ArrowLeft className="w-4 h-4 mr-2" />
               Back to Home
             </Link>
-            <h2 className="text-3xl font-bold text-blue-900 mb-2">Welcome Back</h2>
-            <p className="text-gray-600">Sign in to access your healthcare dashboard</p>
+            <h2 className="text-3xl font-bold text-blue-900 mb-2">{t("welcomeBack")}</h2>
+            <p className="text-gray-600">{t("signInSubtitle")}</p>
           </div>
 
           <Card className="border-2 border-blue-100 shadow-lg">
@@ -120,7 +121,7 @@ export default function LoginPage() {
                 )}
               </div>
               <CardTitle className="text-xl text-blue-900">
-                {step === "phone" ? "Enter Phone Number" : "Verify OTP"}
+                {step === "phone" ? t("enterPhone") : t("verifyOtp")}
               </CardTitle>
               <CardDescription className="text-gray-600">
                 {step === "phone"
@@ -161,7 +162,7 @@ export default function LoginPage() {
                     className="w-full bg-orange-500 hover:bg-orange-600 text-white py-3 text-lg font-semibold"
                     disabled={loading || phoneNumber.length !== 10}
                   >
-                    {loading ? "Sending OTP..." : "Send OTP"}
+                    {loading ? "Sending OTP..." : t("sendOtp")}
                   </Button>
                 </form>
               ) : (
@@ -192,7 +193,7 @@ export default function LoginPage() {
                       className="w-full bg-orange-500 hover:bg-orange-600 text-white py-3 text-lg font-semibold"
                       disabled={loading || otp.length !== 6}
                     >
-                      {loading ? "Verifying..." : "Verify OTP"}
+                      {loading ? "Verifying..." : t("verifyOtp")}
                     </Button>
 
                     <Button
@@ -213,13 +214,13 @@ export default function LoginPage() {
                         setError("")
                         setLoading(true)
                         try {
-                          const res = await fetch(`${API_BASE_URL}/auth/patient/send-otp`, {
+                          const res = await fetch(`${API_BASE_URL}/auth/send-otp`, {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ phone: phoneNumber }),
+                            body: JSON.stringify({ phone: `+91${phoneNumber}` }),
                           })
                           const data = await res.json()
-                          if (!res.ok) setError(data?.message || "Failed to resend OTP. Please try again.")
+                          if (!res.ok) setError(data?.error || data?.message || "Failed to resend OTP. Please try again.")
                         } catch {
                           setError("Network error. Please try again.")
                         } finally {

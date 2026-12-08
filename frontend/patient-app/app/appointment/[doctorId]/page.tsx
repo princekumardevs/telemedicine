@@ -11,6 +11,7 @@ import { AuthGuard } from "@/components/auth/auth-guard"
 import { Calendar, Clock, ArrowLeft, Stethoscope, Star, Users, Video } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { API_BASE_URL } from "@/lib/api"
 
 interface Doctor {
   id: string
@@ -33,26 +34,37 @@ interface TimeSlot {
   available: boolean
 }
 
-const generateTimeSlots = (): TimeSlot[] => {
+const generateTimeSlots = (availability?: Array<{ day: string; enabled?: boolean; startTime?: string; endTime?: string }>): TimeSlot[] => {
   const slots: TimeSlot[] = []
   const today = new Date()
+  const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
   for (let day = 0; day < 7; day++) {
     const date = new Date(today)
     date.setDate(today.getDate() + day)
     const dateStr = date.toISOString().split("T")[0]
+    const dayName = dayNames[date.getDay()]
+
+    if (Array.isArray(availability) && availability.length > 0) {
+      const dayConfig = availability.find(
+        (d) => d.day.toLowerCase() === dayName.toLowerCase() && d.enabled !== false,
+      )
+      if (!dayConfig) continue
+    }
+
     // Morning slots (9 AM - 12 PM)
     for (let hour = 9; hour < 12; hour++) {
       slots.push({
         id: `${dateStr}-${hour}-00`,
         time: `${hour}:00 AM`,
         date: dateStr,
-        available: Math.random() > 0.3,
+        available: true,
       })
       slots.push({
         id: `${dateStr}-${hour}-30`,
         time: `${hour}:30 AM`,
         date: dateStr,
-        available: Math.random() > 0.3,
+        available: true,
       })
     }
     // Afternoon slots (2 PM - 6 PM)
@@ -62,13 +74,13 @@ const generateTimeSlots = (): TimeSlot[] => {
         id: `${dateStr}-${hour}-00`,
         time: `${displayHour}:00 PM`,
         date: dateStr,
-        available: Math.random() > 0.3,
+        available: true,
       })
       slots.push({
         id: `${dateStr}-${hour}-30`,
         time: `${displayHour}:30 PM`,
         date: dateStr,
-        available: Math.random() > 0.3,
+        available: true,
       })
     }
   }
@@ -77,6 +89,8 @@ const generateTimeSlots = (): TimeSlot[] => {
 
 export default function AppointmentPage({ params }: { params: { doctorId: string } }) {
   const [doctor, setDoctor] = useState<Doctor | null>(null)
+  const [doctorLoading, setDoctorLoading] = useState(true)
+  const [doctorLoadError, setDoctorLoadError] = useState<string | null>(null)
   const [patientId, setPatientId] = useState("")
   const [bookingType, setBookingType] = useState<"queue" | "schedule">("queue")
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null)
@@ -89,26 +103,26 @@ export default function AppointmentPage({ params }: { params: { doctorId: string
 
   useEffect(() => {
     const fetchProfile = async () => {
-      const token = localStorage.getItem("authToken");
-
-      if (!token) return;
-      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
+      const token = localStorage.getItem("authToken")
+      if (!token) return
       const res = await fetch(`${API_BASE_URL}/profile`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+        headers: { Authorization: `Bearer ${token}` },
+      })
       if (res.ok) {
-        const data = await res.json();
-        setPatientId(data._id); // or data.patient._id, adjust as per your API
+        const data = await res.json()
+        setPatientId(data._id)
       }
-    };
-    fetchProfile();
+    }
+    fetchProfile()
+
     const fetchDoctor = async () => {
-      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || ""
+      setDoctorLoading(true)
+      setDoctorLoadError(null)
       try {
-        // Use the correct API route for a single doctor
         const res = await fetch(`${API_BASE_URL}/doctor/${params.doctorId}`)
         if (!res.ok) {
           setDoctor(null)
+          setDoctorLoadError("Doctor not found or unavailable.")
         } else {
           const data = await res.json()
           setDoctor({
@@ -117,29 +131,31 @@ export default function AppointmentPage({ params }: { params: { doctorId: string
             speciality: data.doctor.speciality,
             experience: data.doctor.experience,
             rating: data.doctor.rating || 4.5,
-            status: data.doctor.status, // backend field is `status`
+            status: data.doctor.status,
             languages: data.doctor.languages || [],
             verified: data.doctor.verified,
             queueCount: data.doctor.queueCount || 0,
             estimatedWaitTime: data.doctor.estimatedWaitTime || "N/A",
             profilePicture: data.doctor.profilePicture,
           })
+          const slots = generateTimeSlots(data.doctor.availability)
+          setTimeSlots(slots)
+          if (slots.length > 0) setSelectedDate(slots[0].date)
         }
-      } catch (err) {
+      } catch {
         setDoctor(null)
+        setDoctorLoadError("Failed to load doctor details.")
+      } finally {
+        setDoctorLoading(false)
       }
     }
     fetchDoctor()
-    setTimeSlots(generateTimeSlots())
-    const today = new Date().toISOString().split("T")[0]
-    setSelectedDate(today)
   }, [params.doctorId])
 
   const handleBookAppointment = async () => {
     setLoading(true)
     setError(null)
     try {
-      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || ""
       const token = localStorage.getItem("authToken")
 
       if (!token || !patientId) {
@@ -168,15 +184,15 @@ export default function AppointmentPage({ params }: { params: { doctorId: string
           setLoading(false)
           return
         }
+        const qData = await res.json()
         const datetime = new Date().toISOString()
-        // Save to localStorage for queue page
         localStorage.setItem("currentQueue", JSON.stringify({
           doctorId: doctor?.id,
           doctorName: doctor?.name,
+          queuePosition: qData.queuePosition || 1,
           joinedAt: datetime,
           reason,
         }))
-        // Redirect to queue page
         router.push("/queue")
       } else {
         // For scheduled appointment
@@ -186,7 +202,7 @@ export default function AppointmentPage({ params }: { params: { doctorId: string
           return
         }
         const datetime = new Date(`${selectedSlot.date}T${convertTo24Hour(selectedSlot.time)}`).toISOString()
-        const res = await fetch(`${API_BASE_URL}/api/appointment`, {
+        const res = await fetch(`${API_BASE_URL}/appointments`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -244,13 +260,28 @@ export default function AppointmentPage({ params }: { params: { doctorId: string
     return timeSlots.filter((slot) => slot.date === date && slot.available)
   }
 
-  if (!doctor) {
+  if (doctorLoading) {
     return (
       <AuthGuard>
         <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-white to-blue-50">
           <div className="text-center">
             <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
             <p className="text-gray-600">Loading doctor information...</p>
+          </div>
+        </div>
+      </AuthGuard>
+    )
+  }
+
+  if (!doctor || doctorLoadError) {
+    return (
+      <AuthGuard>
+        <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-white to-blue-50 p-4">
+          <div className="text-center space-y-4">
+            <p className="text-red-600 font-semibold">{doctorLoadError || "Doctor not found."}</p>
+            <Link href="/search">
+              <Button className="bg-orange-500 hover:bg-orange-600 text-white">Back to Search</Button>
+            </Link>
           </div>
         </div>
       </AuthGuard>
