@@ -5,6 +5,7 @@ import { Appointment } from '../models/Appointment.model.js';
 import { Consultation } from '../models/Consultation.model.js';
 import { Prescription } from '../models/Prescription.model.js';
 import { MedicalRecord } from '../models/MedicalRecord.model.js';
+import { createNotification } from './notification.controller.js';
 
 // Verify or unverify a doctor
 export const verifyDoctor = async (req, res) => {
@@ -18,6 +19,17 @@ export const verifyDoctor = async (req, res) => {
 
     doctor.verified = Boolean(verified);
     await doctor.save();
+
+    await createNotification({
+      recipient: doctor._id,
+      doctor: doctor._id,
+      type: 'doctor-verification',
+      title: doctor.verified ? 'Account Verified' : 'Verification Revoked',
+      message: doctor.verified
+        ? 'Your medical license has been verified by the platform admin. You can now accept patients.'
+        : 'Your doctor verification status was revoked by the platform admin.',
+      link: '/dashboard',
+    });
 
     res.json({
       message: doctor.verified ? 'Doctor verified.' : 'Doctor verification revoked.',

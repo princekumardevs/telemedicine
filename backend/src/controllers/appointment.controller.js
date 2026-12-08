@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { Appointment } from '../models/Appointment.model.js';
 import { Doctor } from '../models/Doctor.model.js';
+import { createNotification } from './notification.controller.js';
 
 // Book a new appointment (PATIENT)
 export const bookAppointment = async (req, res) => {
@@ -37,6 +38,28 @@ export const bookAppointment = async (req, res) => {
     const populated = await Appointment.findById(appointment._id)
       .populate('doctor', 'name speciality profilePicture')
       .populate('patient', 'name phone gender dob');
+
+    const whenStr = parsedDate.toLocaleString('en-IN');
+    await Promise.all([
+      createNotification({
+        recipient: patient,
+        patient,
+        doctor,
+        type: 'appointment-booked',
+        title: 'Appointment Confirmed',
+        message: `Your appointment with ${doctorDoc.name || 'Doctor'} is scheduled for ${whenStr}.`,
+        link: `/consult/${appointment._id}`,
+      }),
+      createNotification({
+        recipient: doctor,
+        patient,
+        doctor,
+        type: 'appointment-booked',
+        title: 'New Appointment Scheduled',
+        message: `${populated.patient?.name || 'A patient'} booked an appointment for ${whenStr}.`,
+        link: `/appointments`,
+      }),
+    ]);
 
     res.status(201).json(populated);
   } catch (err) {
@@ -135,6 +158,18 @@ export const updateAppointmentStatus = async (req, res) => {
       .populate('doctor', 'name speciality profilePicture')
       .populate('patient', 'name phone gender dob');
 
+    const notifyTarget =
+      req.user.role === 'DOCTOR' ? appointment.patient : appointment.doctor;
+    await createNotification({
+      recipient: notifyTarget,
+      patient: appointment.patient,
+      doctor: appointment.doctor,
+      type: 'appointment-status',
+      title: `Appointment ${status}`,
+      message: `Appointment on ${new Date(appointment.datetime).toLocaleString('en-IN')} is now ${status}.`,
+      link: req.user.role === 'DOCTOR' ? '/dashboard' : '/appointments',
+    });
+
     res.json({
       ...populated.toObject(),
       joinUrl: `/consult/${populated._id}`,
@@ -180,6 +215,18 @@ export const rescheduleAppointment = async (req, res) => {
     const populated = await Appointment.findById(appointment._id)
       .populate('doctor', 'name speciality profilePicture')
       .populate('patient', 'name phone gender dob');
+
+    const notifyTarget =
+      req.user.role === 'DOCTOR' ? appointment.patient : appointment.doctor;
+    await createNotification({
+      recipient: notifyTarget,
+      patient: appointment.patient,
+      doctor: appointment.doctor,
+      type: 'appointment-rescheduled',
+      title: 'Appointment Rescheduled',
+      message: `Appointment rescheduled to ${parsedDate.toLocaleString('en-IN')}.`,
+      link: req.user.role === 'DOCTOR' ? '/dashboard' : '/appointments',
+    });
 
     res.json({
       ...populated.toObject(),

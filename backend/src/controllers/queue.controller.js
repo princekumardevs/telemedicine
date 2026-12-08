@@ -3,6 +3,7 @@ import { DoctorQueue } from '../models/DoctorQueue.model.js';
 import { Doctor } from '../models/Doctor.model.js';
 import { ConsultationSession } from '../models/ConsultationSession.model.js';
 import { Consultation } from '../models/Consultation.model.js';
+import { createNotification } from './notification.controller.js';
 import '../models/Patient.model.js';
 
 async function syncDoctorQueueStats(doctorId, queueLength) {
@@ -154,6 +155,16 @@ export const startNextConsult = async (req, res) => {
     });
 
     await Doctor.findByIdAndUpdate(doctorId, { status: 'busy' });
+
+    await createNotification({
+      recipient: nextPatientEntry.patient._id,
+      patient: nextPatientEntry.patient._id,
+      doctor: doctorId,
+      type: 'consult-ready',
+      title: 'Doctor Ready for Consultation',
+      message: `${doctorDoc.name || 'Your doctor'} has started your consultation room.`,
+      link: `/consult/${appointmentId}`,
+    });
 
     emitQueueUpdate(req, doctorId, {
       startedConsultation: {

@@ -98,6 +98,11 @@ test('Express app health check and auth guards respond with expected status code
     ['POST', '/api/queue/join', { doctor: 'abc' }],
     ['POST', '/api/queue/start-next', { doctor: 'abc' }],
     ['GET', '/api/consultations/test-room'],
+    ['GET', '/api/notifications'],
+    ['PATCH', '/api/notifications/read-all'],
+    ['POST', '/api/notifications/send'],
+    ['PATCH', '/api/appointments/abc/reschedule', { datetime: new Date().toISOString() }],
+    ['POST', '/api/csc', { name: 'CSC' }],
   ];
 
   for (const [method, route, body] of protectedRoutes) {
