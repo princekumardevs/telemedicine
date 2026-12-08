@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sehat Sarathi — Admin Oversight Portal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/config.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+  <header class="bg-white border-b-4 border-orange-500 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div>
+        <h1 class="text-xl font-bold text-blue-900">Sehat Sarathi — Admin Portal</h1>
+        <p class="text-xs text-slate-500">Government of India Telemedicine Oversight &amp; Verification</p>
+      </div>
+      <div id="userBar" class="hidden items-center gap-3">
+        <span id="adminLabel" class="text-sm font-medium text-slate-700"></span>
+        <button id="refreshBtn" class="px-3 py-1.5 text-sm border rounded-md hover:bg-slate-100">Refresh</button>
+        <button id="logoutBtn" class="px-3 py-1.5 text-sm bg-red-600 text-white rounded-md hover:bg-red-700">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-8">
+    <!-- Login Card -->
+    <section id="loginSection" class="max-w-md mx-auto bg-white rounded-xl shadow border p-6 space-y-5">
+      <div>
+        <h2 class="text-2xl font-bold text-blue-900">Admin Sign In</h2>
+        <p class="text-sm text-slate-500 mt-1">Sign in with your seeded Admin phone number &amp; OTP</p>
+      </div>
+      <div id="loginError" class="hidden p-3 rounded bg-red-50 border border-red-200 text-sm text-red-700"></div>
+      <form id="sendOtpForm" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium mb-1">10-Digit Mobile Number</label>
+          <div class="flex">
+            <span class="px-3 py-2 bg-slate-100 border border-r-0 rounded-l-md text-sm text-slate-600">+91</span>
+            <input id="phoneInput" type="tel" maxlength="10" placeholder="9999999999" required
+              class="flex-1 border rounded-r-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+        </div>
+        <button type="submit" class="w-full py-2.5 bg-blue-900 text-white rounded-md font-medium hover:bg-blue-800">
+          Send Admin OTP
+        </button>
+      </form>
+      <form id="verifyOtpForm" class="hidden space-y-4">
+        <div>
+          <label class="block text-sm font-medium mb-1">6-Digit OTP</label>
+          <input id="otpInput" type="text" maxlength="6" placeholder="123456" required
+            class="w-full border rounded-md px-3 py-2 text-center tracking-widest text-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <button type="submit" class="w-full py-2.5 bg-orange-500 text-white rounded-md font-medium hover:bg-orange-600">
+          Verify &amp; Enter Dashboard
+        </button>
+        <button type="button" id="backToPhoneBtn" class="w-full py-2 border rounded-md text-sm hover:bg-slate-50">
+          Change Number
+        </button>
+      </form>
+    </section>
+
+    <!-- Dashboard Section -->
+    <section id="dashboardSection" class="hidden space-y-8">
+      <div id="dashBanner" class="hidden p-3 rounded bg-blue-50 border border-blue-200 text-sm text-blue-800"></div>
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white p-5 rounded-xl border shadow-sm">
+          <p class="text-xs text-slate-500 uppercase">Doctors</p>
+          <p id="statDoctors" class="text-2xl font-bold text-blue-900 mt-1">0</p>
+          <p id="statDoctorsSub" class="text-xs text-slate-500 mt-1">—</p>
+        </div>
+        <div class="bg-white p-5 rounded-xl border shadow-sm">
+          <p class="text-xs text-slate-500 uppercase">Patients</p>
+          <p id="statPatients" class="text-2xl font-bold text-blue-900 mt-1">0</p>
+          <p class="text-xs text-slate-500 mt-1">Registered users</p>
+        </div>
+        <div class="bg-white p-5 rounded-xl border shadow-sm">
+          <p class="text-xs text-slate-500 uppercase">Appointments &amp; Calls</p>
+          <p id="statAppointments" class="text-2xl font-bold text-blue-900 mt-1">0</p>
+          <p id="statConsultSub" class="text-xs text-slate-500 mt-1">—</p>
+        </div>
+        <div class="bg-white p-5 rounded-xl border shadow-sm">
+          <p class="text-xs text-slate-500 uppercase">System Health</p>
+          <p id="statHealth" class="text-2xl font-bold text-green-700 mt-1">Healthy</p>
+          <p id="statUptime" class="text-xs text-slate-500 mt-1">—</p>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="flex gap-2 border-b pb-2">
+        <button data-tab="doctors" class="tab-btn px-4 py-2 rounded-md text-sm font-medium bg-blue-900 text-white">Doctors Verification</button>
+        <button data-tab="patients" class="tab-btn px-4 py-2 rounded-md text-sm font-medium bg-white border">Patients</button>
+        <button data-tab="appointments" class="tab-btn px-4 py-2 rounded-md text-sm font-medium bg-white border">Appointments</button>
+      </div>
+
+      <div id="tab-doctors" class="bg-white rounded-xl border shadow-sm overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-100 text-slate-700">
+            <tr>
+              <th class="p-3">Doctor</th>
+              <th class="p-3">Speciality</th>
+              <th class="p-3">License #</th>
+              <th class="p-3">Phone</th>
+              <th class="p-3">Status</th>
+              <th class="p-3">Action</th>
+            </tr>
+          </thead>
+          <tbody id="doctorsBody" class="divide-y"></tbody>
+        </table>
+      </div>
+
+      <div id="tab-patients" class="hidden bg-white rounded-xl border shadow-sm overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-100 text-slate-700">
+            <tr>
+              <th class="p-3">Name</th>
+              <th class="p-3">Phone</th>
+              <th class="p-3">Gender</th>
+              <th class="p-3">Blood Group</th>
+              <th class="p-3">Joined</th>
+            </tr>
+          </thead>
+          <tbody id="patientsBody" class="divide-y"></tbody>
+        </table>
+      </div>
+
+      <div id="tab-appointments" class="hidden bg-white rounded-xl border shadow-sm overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-100 text-slate-700">
+            <tr>
+              <th class="p-3">Patient</th>
+              <th class="p-3">Doctor</th>
+              <th class="p-3">Date &amp; Time</th>
+              <th class="p-3">Status</th>
+            </tr>
+          </thead>
+          <tbody id="appointmentsBody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
