@@ -1,4 +1,4 @@
-import {User} from './User.js';
+import { User } from './User.model.js';
 import mongoose from 'mongoose';
 
 const adminSchema = new mongoose.Schema({

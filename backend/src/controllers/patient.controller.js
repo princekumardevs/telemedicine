@@ -1,27 +1,27 @@
 import { Symptom } from '../models/Symptom.model.js';
 import { Doctor } from '../models/Doctor.model.js';
-import { symptomToSpeciality } from "../config/symptomToSpeciality.js";
+import { symptomToSpeciality } from '../config/symptomToSpeciality.js';
+import { computeNextAvailable } from './doctor.controller.js';
 
 // POST /api/patient/symptoms
 export const submitSymptoms = async (req, res) => {
   try {
-    const { symptoms, additionalInfo, duration, severity } = req.body;
-    if ((!symptoms || !Array.isArray(symptoms) || symptoms.length === 0) &&
-        (!additionalInfo || !duration || !severity)) {
+    const { symptoms, additionalInfo, duration, severity } = req.body || {};
+    const hasSymptoms = Array.isArray(symptoms) && symptoms.length > 0;
+    const hasAdditional = typeof additionalInfo === 'string' && additionalInfo.trim().length > 0;
+
+    if (!hasSymptoms && !hasAdditional) {
       return res.status(400).json({ error: 'Symptoms or additional details are required.' });
     }
 
-    // Save the symptoms
     const symptom = await Symptom.create({
       userId: req.user._id,
-      symptoms,
-      additionalInfo,
-      duration,
-      severity,
+      symptoms: hasSymptoms ? symptoms : [],
+      additionalInfo: hasAdditional ? additionalInfo.trim() : '',
+      duration: duration || '',
+      severity: severity || '',
     });
 
-    // Optionally: suggest specialities based on mapped ids (if you want)
-    // Otherwise, just acknowledge receipt
     res.status(201).json({
       message: 'Symptoms submitted',
       symptomId: symptom._id,
@@ -44,54 +44,60 @@ export const getSymptomsHistory = async (req, res) => {
 // POST /api/patient/suggested-doctors
 export const suggestedDoctors = async (req, res) => {
   try {
-    const { symptoms } = req.body
-    if (!symptoms || !Array.isArray(symptoms) || symptoms.length === 0) {
-      return res.status(400).json({ error: "Symptoms are required." })
+    const { symptoms, additionalInfo } = req.body || {};
+    const hasSymptoms = Array.isArray(symptoms) && symptoms.length > 0;
+    const hasAdditional = typeof additionalInfo === 'string' && additionalInfo.trim().length > 0;
+
+    if (!hasSymptoms && !hasAdditional) {
+      return res.status(400).json({ error: 'Symptoms or description are required.' });
     }
 
-    // Collect all specialities for the given symptoms
-    const foundSpecialities = new Set()
-    symptoms.forEach((symptomId) => {
-      const mapped = symptomToSpeciality[symptomId]
-      if (mapped) mapped.forEach((s) => foundSpecialities.add(s))
-    })
+    const foundSpecialities = new Set();
+    if (hasSymptoms) {
+      symptoms.forEach((symptomId) => {
+        const mapped = symptomToSpeciality[symptomId];
+        if (mapped) mapped.forEach((s) => foundSpecialities.add(s));
+      });
+    }
 
-    if (foundSpecialities.size === 0)
-      return res.status(200).json({ doctors: [], specialities: [] })
+    // Fallback to General Medicine if user entered free-text symptoms only
+    if (foundSpecialities.size === 0 && hasAdditional) {
+      foundSpecialities.add('General Medicine');
+    }
 
-    // Find verified doctors in any of the specialities
+    if (foundSpecialities.size === 0) {
+      return res.status(200).json({ doctors: [], specialities: [] });
+    }
+
     const doctors = await Doctor.find({
       speciality: { $in: Array.from(foundSpecialities) },
       verified: true,
-    }).select("-password") // do not return password hash or sensitive data
+    }).select('-__v');
 
-    // Format for frontend
-    // Inside formattedDoctors mapping
     const formattedDoctors = doctors.map((d) => ({
       id: d._id,
+      _id: d._id,
       name: d.name,
       speciality: d.speciality,
-      experience: d.experience,
-      rating: d.rating || 4.5, // or remove if you want
+      qualifications: d.qualifications || [],
+      experience: d.experience || 0,
+      rating: d.rating || 4.5,
+      status: d.status,
       availability: d.status,
-      nextAvailable: getNextAvailableString(d.availability),
+      schedule: d.availability || [],
+      nextAvailable: computeNextAvailable(d),
       languages: d.languages || ['English'],
       verified: d.verified,
+      location: d.location || '',
       profilePicture: d.profilePicture,
-    }))
+      queueCount: d.queueCount || 0,
+    }));
 
     res.json({
       doctors: formattedDoctors,
-      specialities: Array.from(foundSpecialities)
-    })
+      specialities: Array.from(foundSpecialities),
+    });
   } catch (err) {
-    res.status(500).json({ error: "Failed to fetch suggested doctors", details: err.message })
+    res.status(500).json({ error: 'Failed to fetch suggested doctors', details: err.message });
   }
-}
-
-// Helper (you may want to implement proper availability logic)
-function getNextAvailableString(availabilityArr) {
-  // Placeholder: always "Available now"
-  if (!availabilityArr || !Array.isArray(availabilityArr) || availabilityArr.length === 0) return "Check schedule"
-  return "Available now"
-}
+};

@@ -14,7 +14,21 @@ const doctorSchema = new mongoose.Schema({
   languages: { type: [String], default: ['English'] },     // Added languages for frontend
   location: { type: String, default: '' },                 // Added location for frontend
   queueCount: { type: Number, default: 0 },                // Added queueCount for frontend
-  estimatedWaitTime: { type: String, default: 'N/A' }      // Added estimatedWaitTime for frontend
+  estimatedWaitTime: { type: String, default: 'N/A' },     // Added estimatedWaitTime for frontend
+  availability: {
+    type: [
+      {
+        day: { type: String, required: true },
+        enabled: { type: Boolean, default: true },
+        startTime: { type: String, default: '09:00' },
+        endTime: { type: String, default: '17:00' },
+        slotDuration: { type: Number, default: 15 },
+        breakStart: { type: String, default: '' },
+        breakEnd: { type: String, default: '' },
+      }
+    ],
+    default: []
+  }
 });
 
 // Discriminator value should be 'DOCTOR'

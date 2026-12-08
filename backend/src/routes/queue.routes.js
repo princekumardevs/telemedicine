@@ -1,11 +1,20 @@
 import express from 'express';
-import { joinQueue, startNextConsult, endConsult, getQueue } from '../controllers/queue.controller.js';
+import authMiddleware from '../middleware/auth.js';
+import roleAuth from '../middleware/roleAuth.js';
+import {
+  joinQueue,
+  leaveQueue,
+  startNextConsult,
+  endConsult,
+  getQueue,
+} from '../controllers/queue.controller.js';
 
 const router = express.Router();
 
-router.post('/join', joinQueue); // Patient joins queue
-router.post('/start-next', startNextConsult); // Doctor starts next consult
-router.post('/end', endConsult); // Doctor/patient ends session
-router.get('/', getQueue); // Get current queue
+router.post('/join', authMiddleware, roleAuth('PATIENT'), joinQueue);
+router.post('/leave', authMiddleware, leaveQueue);
+router.post('/start-next', authMiddleware, roleAuth('DOCTOR'), startNextConsult);
+router.post('/end', authMiddleware, endConsult);
+router.get('/', authMiddleware, getQueue);
 
 export default router;

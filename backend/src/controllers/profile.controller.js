@@ -1,9 +1,10 @@
-import {Patient} from '../models/Patient.model.js';
-import {Doctor} from '../models/Doctor.model.js';
+import { Patient } from '../models/Patient.model.js';
+import { Doctor } from '../models/Doctor.model.js';
 
-
-// Utility: filter allowed fields to prevent improper updates
 function filterFields(data, allowed) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return {};
+  }
   return Object.fromEntries(Object.entries(data).filter(([k]) => allowed.includes(k)));
 }
 
@@ -12,9 +13,9 @@ export const getProfile = async (req, res) => {
     const { role, _id } = req.user;
     let userDoc = null;
     if (role === 'PATIENT') {
-      userDoc = await Patient.findById(_id).select('-password -__v');
+      userDoc = await Patient.findById(_id).select('-__v');
     } else if (role === 'DOCTOR') {
-      userDoc = await Doctor.findById(_id).select('-password -__v');
+      userDoc = await Doctor.findById(_id).select('-__v');
     } else {
       return res.status(403).json({ error: 'Profile access only for patient/doctor' });
     }
@@ -28,18 +29,53 @@ export const getProfile = async (req, res) => {
 export const updateProfile = async (req, res) => {
   try {
     const { role, _id } = req.user;
-    let Model = null, allowedFields = [];
+    let Model = null;
+    let allowedFields = [];
+
     if (role === 'PATIENT') {
       Model = Patient;
-      allowedFields = ['name', 'gender', 'dob', 'email', 'healthRecords', 'history', 'allergies', 'bloodGroup', 'emergencyContact'];
+      allowedFields = [
+        'name',
+        'gender',
+        'dob',
+        'email',
+        'healthRecords',
+        'history',
+        'allergies',
+        'bloodGroup',
+        'emergencyContact',
+      ];
     } else if (role === 'DOCTOR') {
       Model = Doctor;
-      allowedFields = ['name', 'gender', 'dob', 'email', 'speciality', 'qualifications', 'experience', 'licenseNumber', 'availability', 'bio','profilePicture'];
+      allowedFields = [
+        'name',
+        'gender',
+        'dob',
+        'email',
+        'speciality',
+        'qualifications',
+        'experience',
+        'availability',
+        'status',
+        'languages',
+        'location',
+        'bio',
+        'profilePicture',
+      ];
     } else {
       return res.status(403).json({ error: 'Profile update only for patient/doctor' });
     }
+
     const filtered = filterFields(req.body, allowedFields);
-    const updated = await Model.findByIdAndUpdate(_id, filtered, { new: true, runValidators: true }).select('-password -__v');
+    if (Object.keys(filtered).length === 0) {
+      return res.status(400).json({ error: 'No valid fields provided for update' });
+    }
+
+    const updated = await Model.findByIdAndUpdate(_id, filtered, {
+      new: true,
+      runValidators: true,
+    }).select('-__v');
+
     if (!updated) return res.status(404).json({ error: 'User not found' });
     res.json(updated);
   } catch (err) {

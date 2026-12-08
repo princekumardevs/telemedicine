@@ -1,10 +1,25 @@
-import {Doctor} from '../models/Doctor.model.js';
+import mongoose from 'mongoose';
+import { Doctor } from '../models/Doctor.model.js';
+import { User } from '../models/User.model.js';
+import { normalizePhone, getPhoneCandidates } from '../utils/phone.js';
+
+export function computeNextAvailable(doctor) {
+  if (doctor.status === 'online') return 'Available now';
+  if (Array.isArray(doctor.availability)) {
+    const enabledDays = doctor.availability.filter((slot) => slot.enabled !== false);
+    if (enabledDays.length > 0) {
+      const first = enabledDays[0];
+      return `${first.day} ${first.startTime || '09:00'}`;
+    }
+  }
+  return 'Check schedule';
+}
 
 // Doctor registration (no self-verification!)
 export const registerDoctor = async (req, res) => {
   try {
     const {
-      phone,
+      phone: rawPhone,
       name,
       gender,
       dob,
@@ -14,37 +29,48 @@ export const registerDoctor = async (req, res) => {
       experience,
       licenseNumber,
       bio,
-      profilePicture,         // new, optional
-      availability           // array of { day, startTime, endTime }
-      // status is NOT accepted from frontend!
-    } = req.body;
+      profilePicture,
+      availability,
+      languages,
+      location,
+    } = req.body || {};
 
-    // Check required fields
-    if (!phone || !licenseNumber) {
-      return res.status(400).json({ error: 'Phone and license number are required.' });
-    }
-    const existing = await Doctor.findOne({ $or: [{ phone }, { licenseNumber }] });
-    if (existing) {
-      return res.status(409).json({ error: 'A doctor with this phone or license already exists.' });
+    const phone = normalizePhone(rawPhone);
+
+    if (!phone || !licenseNumber || !speciality || !name) {
+      return res.status(400).json({
+        error: 'Name, phone, speciality, and license number are required.',
+      });
     }
 
-    // Build doctor data
+    const existingUser = await User.findOne({ phone: { $in: getPhoneCandidates(rawPhone) } });
+    if (existingUser) {
+      return res.status(409).json({ error: 'An account with this phone number already exists.' });
+    }
+
+    const existingLicense = await Doctor.findOne({ licenseNumber: licenseNumber.trim() });
+    if (existingLicense) {
+      return res.status(409).json({ error: 'A doctor with this license number already exists.' });
+    }
+
     const doctorData = {
       phone,
-      name,
+      name: name.trim(),
       gender,
       dob,
-      email,
-      speciality,
-      qualifications,
-      experience,
-      licenseNumber,
+      email: email ? email.trim() : undefined,
+      speciality: speciality.trim(),
+      qualifications: Array.isArray(qualifications) ? qualifications : [],
+      experience: typeof experience === 'number' ? experience : Number(experience) || 0,
+      licenseNumber: licenseNumber.trim(),
       bio,
-      profilePicture,        // optional
-      availability,          // optional
-      role: 'DOCTOR',        // forced
-      verified: false,       // always false at registration
-      status: 'offline'      // forced: cannot be set on registration, always offline
+      ...(profilePicture ? { profilePicture } : {}),
+      ...(Array.isArray(availability) ? { availability } : {}),
+      ...(Array.isArray(languages) && languages.length > 0 ? { languages } : {}),
+      ...(location ? { location: location.trim() } : {}),
+      role: 'DOCTOR',
+      verified: false,
+      status: 'offline',
     };
 
     const doctor = await Doctor.create(doctorData);
@@ -58,7 +84,7 @@ export const registerDoctor = async (req, res) => {
   }
 };
 
-// GET /api/doctors?speciality=...&name=...&verified=true
+// GET /api/doctor?speciality=...&name=...&verified=true
 export const searchDoctors = async (req, res) => {
   try {
     const { speciality, name, verified } = req.query;
@@ -68,7 +94,7 @@ export const searchDoctors = async (req, res) => {
     if (name) filter.name = new RegExp(name, 'i');
     if (verified !== undefined) filter.verified = verified === 'true';
 
-    const doctors = await Doctor.find(filter);
+    const doctors = await Doctor.find(filter).select('-__v');
     res.json({ doctors });
   } catch (err) {
     res.status(500).json({ error: 'Failed to search doctors', details: err.message });
@@ -77,37 +103,52 @@ export const searchDoctors = async (req, res) => {
 
 export const getAllDoctors = async (req, res) => {
   try {
-    // Only return verified doctors
-    const doctors = await Doctor.find({ verified: true });
+    const doctors = await Doctor.find({ verified: true }).select('-__v');
 
-    // Format the response for frontend compatibility
     const formattedDoctors = doctors.map((d) => ({
       id: d._id,
+      _id: d._id,
       name: d.name,
       speciality: d.speciality,
-      experience: d.experience,
-      rating: d.rating || 4.5, // fallback if missing
+      qualifications: d.qualifications || [],
+      experience: d.experience || 0,
+      rating: d.rating || 4.5,
       status: d.status,
-      nextAvailable: "Check schedule", // You can enhance this with real logic
-      languages: d.languages || ["English"],
+      availability: d.availability || [],
+      nextAvailable: computeNextAvailable(d),
+      languages: d.languages || ['English'],
       verified: d.verified,
-      location: d.location || "",
+      location: d.location || '',
       profilePicture: d.profilePicture,
+      queueCount: d.queueCount || 0,
+      estimatedWaitTime: d.estimatedWaitTime || 'N/A',
+      bio: d.bio || '',
     }));
 
     res.status(200).json({ doctors: formattedDoctors });
   } catch (err) {
-    res.status(500).json({ error: "Failed to fetch doctors", details: err.message });
+    res.status(500).json({ error: 'Failed to fetch doctors', details: err.message });
   }
 };
+
 export const getDoctorById = async (req, res) => {
   try {
-    const doctor = await Doctor.findById(req.params.id);
-    if (!doctor) {
-      return res.status(404).json({ error: "Doctor not found" });
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'Invalid doctor ID' });
     }
-    res.json({ doctor });
+    const doctor = await Doctor.findById(id).select('-__v');
+    if (!doctor) {
+      return res.status(404).json({ error: 'Doctor not found' });
+    }
+    res.json({
+      doctor: {
+        ...doctor.toObject(),
+        id: doctor._id,
+        nextAvailable: computeNextAvailable(doctor),
+      },
+    });
   } catch (err) {
-    res.status(500).json({ error: "Failed to fetch doctor", details: err.message });
+    res.status(500).json({ error: 'Failed to fetch doctor', details: err.message });
   }
 };
