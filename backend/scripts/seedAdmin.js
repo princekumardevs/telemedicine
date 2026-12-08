@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import connectDB from '../mongoClient.js';
-import { Admin } from '../models/Admin.model.js';
-import { normalizePhone } from '../utils/phone.js';
+import { Admin } from '../src/models/Admin.model.js';
+import { normalizePhone } from '../src/utils/phone.js';
 import mongoose from 'mongoose';
 
 async function seedAdmin() {
