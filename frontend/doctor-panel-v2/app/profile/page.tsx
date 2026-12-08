@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Save, Shield, User } from "lucide-react"
 import { useAuth } from "@/components/auth-context"
+import { useLanguage } from "@/components/language-context"
 import { API_URL } from "@/lib/api"
 
 const availableLanguages = [
@@ -20,6 +21,7 @@ const availableLanguages = [
 
 function ProfileContent() {
   const { doctor, token, refreshProfile } = useAuth()
+  const { t } = useLanguage()
   const [name, setName] = useState(doctor?.name || "")
   const [email, setEmail] = useState(doctor?.email || "")
   const [speciality, setSpeciality] = useState(doctor?.speciality || "")
@@ -106,8 +108,8 @@ function ProfileContent() {
     <div className="p-6 max-w-4xl mx-auto space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-primary">{"Doctor Profile"}</h1>
-          <p className="text-muted-foreground mt-1">{"Manage your professional information"}</p>
+          <h1 className="text-3xl font-bold text-primary">{t("profileTitle")}</h1>
+          <p className="text-muted-foreground mt-1">{t("profileSubtitle")}</p>
         </div>
         {doctor?.verified && (
           <Badge className="bg-green-100 text-green-800 border-green-200 flex items-center gap-1">

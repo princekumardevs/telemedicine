@@ -22,8 +22,19 @@ function DashboardContent() {
     { title: "Total Scheduled", value: "0", change: "", icon: Activity, color: "text-purple-600" },
     { title: "Prescriptions Issued", value: "0", change: "", icon: FileText, color: "text-orange-600" },
   ])
-  const [queue, setQueue] = useState<any[]>([])
-  const [recentActivity, setRecentActivity] = useState<any[]>([])
+  interface QueueEntry {
+    patient?: { _id?: string; name?: string }
+    requestedAt?: string
+    reason?: string
+  }
+  interface ActivityItem {
+    type: string
+    patient: string
+    time: string
+    status: string
+  }
+  const [queue, setQueue] = useState<QueueEntry[]>([])
+  const [recentActivity, setRecentActivity] = useState<ActivityItem[]>([])
   const [admittingId, setAdmittingId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -60,14 +71,20 @@ function DashboardContent() {
         if (res.ok) {
           const raw = await res.json()
           const list = Array.isArray(raw) ? raw : raw.appointments || []
+          interface RawApt {
+            datetime?: string
+            status?: string
+            patient?: { name?: string }
+          }
+          const typedList = list as RawApt[]
           const today = new Date().toISOString().split("T")[0]
-          const todayList = list.filter(
-            (a: any) => a.datetime && new Date(a.datetime).toISOString().split("T")[0] === today,
+          const todayList = typedList.filter(
+            (a) => a.datetime && new Date(a.datetime).toISOString().split("T")[0] === today,
           )
-          const completed = todayList.filter((a: any) => a.status === "completed").length
-          const pending = todayList.filter((a: any) => a.status !== "completed" && a.status !== "cancelled").length
-          const upcomingTotal = list.filter((a: any) =>
-            ["upcoming", "scheduled", "in-progress"].includes(a.status),
+          const completed = todayList.filter((a) => a.status === "completed").length
+          const pending = todayList.filter((a) => a.status !== "completed" && a.status !== "cancelled").length
+          const upcomingTotal = typedList.filter((a) =>
+            Boolean(a.status && ["upcoming", "scheduled", "in-progress"].includes(a.status)),
           ).length
 
           setStats((s) =>
@@ -86,7 +103,7 @@ function DashboardContent() {
             }),
           )
 
-          const activities = list.slice(0, 5).map((appt: any) => ({
+          const activities: ActivityItem[] = typedList.slice(0, 5).map((appt) => ({
             type: "appointment",
             patient: appt.patient?.name || "Patient",
             time: appt.datetime
@@ -97,7 +114,7 @@ function DashboardContent() {
                   minute: "2-digit",
                 })
               : "",
-            status: appt.status,
+            status: appt.status || "upcoming",
           }))
           setRecentActivity(activities)
         }
@@ -213,7 +230,7 @@ function DashboardContent() {
               {queue.length === 0 ? (
                 <div className="text-muted-foreground text-center py-6">No patients in queue.</div>
               ) : (
-                queue.map((entry: any, i: number) => (
+                queue.map((entry, i: number) => (
                   <div key={entry.patient?._id || i} className="flex items-center justify-between p-4 border rounded-lg">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 bg-secondary rounded-full flex items-center justify-center">

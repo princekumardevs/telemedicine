@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Search, Plus, Download, Send, Trash2, Pill } from "lucide-react"
 import { useAuth } from "@/components/auth-context"
+import { useLanguage } from "@/components/language-context"
 import { API_URL } from "@/lib/api"
 import { downloadPrescriptionPdf } from "@/lib/prescription-pdf"
 
@@ -47,6 +48,7 @@ interface PatientOption {
 
 function PrescriptionsContent() {
   const { token, doctor } = useAuth()
+  const { t } = useLanguage()
   const [activeTab, setActiveTab] = useState("create")
   const [searchTerm, setSearchTerm] = useState("")
   const [patientOptions, setPatientOptions] = useState<PatientOption[]>([])
@@ -80,7 +82,7 @@ function PrescriptionsContent() {
         const apts = await aptRes.json()
         const list = Array.isArray(apts) ? apts : apts.appointments || []
         const seen = new Map<string, PatientOption>()
-        list.forEach((a: any) => {
+        list.forEach((a: { patient?: { _id?: string; name?: string; phone?: string } }) => {
           if (a.patient?._id) {
             seen.set(a.patient._id, {
               id: a.patient._id,
@@ -197,8 +199,8 @@ function PrescriptionsContent() {
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-primary">{"E-Prescription System"}</h1>
-        <p className="text-muted-foreground mt-1">{"Create, issue, and manage digital prescriptions"}</p>
+        <h1 className="text-3xl font-bold text-primary">{t("prescriptionsTitle")}</h1>
+        <p className="text-muted-foreground mt-1">{t("prescriptionsSubtitle")}</p>
       </div>
 
       {feedback && (

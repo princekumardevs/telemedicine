@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Users, Clock, Video, Search, RefreshCw, UserX, CheckCircle } from "lucide-react"
 import { useAuth } from "@/components/auth-context"
+import { useLanguage } from "@/components/language-context"
 import { io } from "socket.io-client"
 import { API_URL, SOCKET_URL } from "@/lib/api"
 
@@ -36,6 +37,7 @@ function calcAge(dob?: string): number | undefined {
 
 function QueueContent() {
   const { doctor, token } = useAuth()
+  const { t } = useLanguage()
   const router = useRouter()
   const [patients, setPatients] = useState<QueuePatient[]>([])
   const [selectedPatient, setSelectedPatient] = useState<QueuePatient | null>(null)
@@ -55,9 +57,23 @@ function QueueContent() {
         return
       }
       const data = await res.json()
-      const mapped: QueuePatient[] = (data.queue || [])
-        .filter((entry: any) => entry.patient)
-        .map((entry: any) => {
+      interface RawQueueEntry {
+        _id?: string
+        requestedAt?: string
+        reason?: string
+        patient?: {
+          _id: string
+          name?: string
+          dob?: string
+          gender?: string
+          phone?: string
+          allergies?: string[]
+          history?: string[]
+        }
+      }
+      const mapped: QueuePatient[] = ((data.queue || []) as RawQueueEntry[])
+        .filter((entry): entry is RawQueueEntry & { patient: NonNullable<RawQueueEntry["patient"]> } => Boolean(entry.patient))
+        .map((entry) => {
           const requestedAt = entry.requestedAt || new Date().toISOString()
           const waitingTime = Math.max(
             0,
@@ -178,13 +194,13 @@ function QueueContent() {
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-primary">{"Patient Queue"}</h1>
-          <p className="text-muted-foreground mt-1">{"Manage waiting patients and admit them to video consultations"}</p>
+          <h1 className="text-3xl font-bold text-primary">{t("queueTitle")}</h1>
+          <p className="text-muted-foreground mt-1">{t("queueSubtitle")}</p>
         </div>
         <div className="flex items-center gap-3">
           <Button variant="outline" onClick={fetchQueue} className="bg-transparent">
             <RefreshCw className="mr-2 h-4 w-4" />
-            {"Refresh"}
+            {t("refresh")}
           </Button>
           <Button
             disabled={patients.length === 0 || actionLoading !== null}

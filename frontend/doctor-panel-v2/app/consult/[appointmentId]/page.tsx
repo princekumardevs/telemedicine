@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Plus,
   Trash2,
+  Paperclip,
 } from "lucide-react"
 import { io, Socket } from "socket.io-client"
 import { useAuth } from "@/components/auth-context"
@@ -36,6 +37,7 @@ interface ChatMessage {
   timestamp: string
   type: "text" | "file"
   fileName?: string
+  fileData?: string
 }
 
 interface MedicationDraft {
@@ -46,14 +48,47 @@ interface MedicationDraft {
   instructions: string
 }
 
+interface ConsultationDetails {
+  appointmentId: string
+  doctorId?: string
+  doctorName?: string
+  patientId?: string
+  patientName?: string
+  type?: string
+  patientDetails?: {
+    name?: string
+    gender?: string
+    bloodGroup?: string
+    allergies?: string[]
+    history?: string[]
+  }
+}
+
+interface PatientRecordItem {
+  _id: string
+  title?: string
+  fileName?: string
+  fileData?: string
+}
+
+interface RawConsultationMessage {
+  _id?: string
+  senderRole?: string
+  message: string
+  timestamp?: string
+  type?: string
+  fileName?: string
+  fileData?: string
+}
+
 function ConsultationContent() {
   const params = useParams()
   const router = useRouter()
   const appointmentId = params.appointmentId as string
   const { token, doctor } = useAuth()
 
-  const [consultation, setConsultation] = useState<any>(null)
-  const [patientRecords, setPatientRecords] = useState<any[]>([])
+  const [consultation, setConsultation] = useState<ConsultationDetails | null>(null)
+  const [patientRecords, setPatientRecords] = useState<PatientRecordItem[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [consentGiven, setConsentGiven] = useState(false)
 
@@ -82,6 +117,7 @@ function ConsultationContent() {
 
   const localVideoRef = useRef<HTMLVideoElement>(null)
   const remoteVideoRef = useRef<HTMLVideoElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const socketRef = useRef<Socket | null>(null)
   const pcRef = useRef<RTCPeerConnection | null>(null)
   const localStreamRef = useRef<MediaStream | null>(null)
@@ -110,13 +146,14 @@ function ConsultationContent() {
         }
         if (Array.isArray(data.messages)) {
           setChatMessages(
-            data.messages.map((m: any, idx: number) => ({
+            (data.messages as RawConsultationMessage[]).map((m, idx) => ({
               id: m._id || `${idx}-${m.timestamp}`,
               sender: m.senderRole === "DOCTOR" ? "doctor" : "patient",
               message: m.message,
               timestamp: m.timestamp || new Date().toISOString(),
               type: m.type === "file" ? "file" : "text",
               fileName: m.fileName,
+              fileData: m.fileData,
             })),
           )
         }
@@ -376,6 +413,49 @@ function ConsultationContent() {
     }
   }
 
+  const handleFileAttach = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (file.size > 2 * 1024 * 1024) {
+      setMediaError("Chat attachment must be 2MB or smaller.")
+      if (fileInputRef.current) fileInputRef.current.value = ""
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const fileData = String(reader.result || "")
+      const msg: ChatMessage = {
+        id: Date.now().toString(),
+        sender: "doctor",
+        message: `Shared file: ${file.name}`,
+        timestamp: new Date().toISOString(),
+        type: "file",
+        fileName: file.name,
+        fileData,
+      }
+      setChatMessages((prev) => [...prev, msg])
+      socketRef.current?.emit("chat-message", appointmentId, msg)
+      if (token) {
+        fetch(`${API_URL}/consultations/${appointmentId}/messages`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            message: msg.message,
+            type: "file",
+            fileName: file.name,
+            fileSize: `${Math.ceil(file.size / 1024)} KB`,
+            fileData,
+          }),
+        }).catch(() => {})
+      }
+    }
+    reader.readAsDataURL(file)
+    if (fileInputRef.current) fileInputRef.current.value = ""
+  }
+
   const handleSaveNote = async () => {
     if (!token || !noteContent.trim()) return
     setNoteStatus("")
@@ -596,7 +676,24 @@ function ConsultationContent() {
                           msg.sender === "doctor" ? "bg-primary text-primary-foreground" : "bg-white border"
                         }`}
                       >
-                        <p>{msg.message}</p>
+                        {msg.type === "file" ? (
+                          <div className="flex items-center gap-1.5">
+                            <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                            {msg.fileData ? (
+                              <a
+                                href={msg.fileData}
+                                download={msg.fileName || "attachment"}
+                                className="underline break-all"
+                              >
+                                {msg.fileName || msg.message}
+                              </a>
+                            ) : (
+                              <span>{msg.fileName || msg.message}</span>
+                            )}
+                          </div>
+                        ) : (
+                          <p>{msg.message}</p>
+                        )}
                         <span className="text-[10px] opacity-75">
                           {new Date(msg.timestamp).toLocaleTimeString("en-IN", {
                             hour: "2-digit",
@@ -608,6 +705,22 @@ function ConsultationContent() {
                   ))}
                 </div>
                 <div className="flex gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    onChange={handleFileAttach}
+                    className="hidden"
+                    accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    title="Attach file (≤ 2MB)"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Paperclip className="h-4 w-4" />
+                  </Button>
                   <Input
                     value={newMessage}
                     onChange={(e) => setNewMessage(e.target.value)}
@@ -643,7 +756,7 @@ function ConsultationContent() {
                     <p className="text-xs text-muted-foreground mt-1">{"No records uploaded."}</p>
                   ) : (
                     <div className="space-y-2 mt-2 max-h-40 overflow-y-auto">
-                      {patientRecords.map((rec: any) => (
+                      {patientRecords.map((rec) => (
                         <div key={rec._id} className="flex items-center justify-between border rounded p-2 text-xs">
                           <span className="truncate font-medium pr-2">{rec.title || rec.fileName}</span>
                           {rec.fileData && (

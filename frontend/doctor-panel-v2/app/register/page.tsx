@@ -185,8 +185,8 @@ export default function RegisterPage() {
       const rdata = await rres.json()
       if (!rres.ok) throw new Error(rdata.error || "Registration failed")
       setSuccess(true)
-    } catch (err: any) {
-      setError(err.message || "Registration failed")
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Registration failed")
     }
     setIsLoading(false)
   }

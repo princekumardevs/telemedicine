@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Save, Activity } from "lucide-react"
 import { useAuth } from "@/components/auth-context"
+import { useLanguage } from "@/components/language-context"
 import { API_URL } from "@/lib/api"
 
 interface DayAvailability {
@@ -36,6 +37,7 @@ const defaultWeekly: DayAvailability[] = [
 
 function AvailabilityContent() {
   const { doctor, token, updateStatus, refreshProfile } = useAuth()
+  const { t } = useLanguage()
   const [doctorStatus, setDoctorStatus] = useState<"online" | "busy" | "offline">(doctor?.status || "offline")
   const [weeklyAvailability, setWeeklyAvailability] = useState<DayAvailability[]>(defaultWeekly)
   const [saving, setSaving] = useState(false)
@@ -53,7 +55,7 @@ function AvailabilityContent() {
           if (data.status) setDoctorStatus(data.status)
           if (Array.isArray(data.availability) && data.availability.length > 0) {
             const merged = defaultWeekly.map((def) => {
-              const found = data.availability.find((d: any) => d.day === def.day)
+              const found = (data.availability as DayAvailability[]).find((d) => d.day === def.day)
               return found
                 ? {
                     day: found.day,
@@ -118,12 +120,12 @@ function AvailabilityContent() {
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-primary">{"Availability Management"}</h1>
-          <p className="text-muted-foreground mt-1">{"Set your live consultation status and weekly hours"}</p>
+          <h1 className="text-3xl font-bold text-primary">{t("availabilityTitle")}</h1>
+          <p className="text-muted-foreground mt-1">{t("availabilitySubtitle")}</p>
         </div>
         <Button onClick={handleSave} disabled={saving}>
           <Save className="mr-2 h-4 w-4" />
-          {saving ? "Saving..." : "Save Changes"}
+          {saving ? "Saving..." : t("saveChanges")}
         </Button>
       </div>
 

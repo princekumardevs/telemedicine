@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Search, Save, Trash2, FileText } from "lucide-react"
 import { useAuth } from "@/components/auth-context"
+import { useLanguage } from "@/components/language-context"
 import { API_URL } from "@/lib/api"
 
 interface ClinicalNoteItem {
@@ -31,6 +32,7 @@ interface PatientOption {
 
 function NotesContent() {
   const { token } = useAuth()
+  const { t } = useLanguage()
   const [activeTab, setActiveTab] = useState("create")
   const [searchTerm, setSearchTerm] = useState("")
   const [patientOptions, setPatientOptions] = useState<PatientOption[]>([])
@@ -65,7 +67,7 @@ function NotesContent() {
         const apts = await aptRes.json()
         const list = Array.isArray(apts) ? apts : apts.appointments || []
         const seen = new Map<string, PatientOption>()
-        list.forEach((a: any) => {
+        list.forEach((a: { patient?: { _id?: string; name?: string; phone?: string } }) => {
           if (a.patient?._id) {
             seen.set(a.patient._id, {
               id: a.patient._id,
@@ -156,8 +158,8 @@ function NotesContent() {
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-primary">{"Clinical Notes"}</h1>
-        <p className="text-muted-foreground mt-1">{"Document patient observations, diagnoses, and treatment plans"}</p>
+        <h1 className="text-3xl font-bold text-primary">{t("notesTitle")}</h1>
+        <p className="text-muted-foreground mt-1">{t("notesSubtitle")}</p>
       </div>
 
       {feedback && (

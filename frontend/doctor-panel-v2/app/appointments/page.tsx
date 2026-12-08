@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { CalendarIcon, Clock, Video, Search, CheckCircle, XCircle, RefreshCw } from "lucide-react"
 import { useAuth } from "@/components/auth-context"
+import { useLanguage } from "@/components/language-context"
 import { API_URL } from "@/lib/api"
 
 interface AppointmentItem {
@@ -27,6 +28,7 @@ interface AppointmentItem {
 
 function AppointmentsContent() {
   const { token } = useAuth()
+  const { t } = useLanguage()
   const router = useRouter()
   const [appointments, setAppointments] = useState<AppointmentItem[]>([])
   const [searchTerm, setSearchTerm] = useState("")
@@ -47,7 +49,15 @@ function AppointmentsContent() {
       }
       const raw = await res.json()
       const list = Array.isArray(raw) ? raw : raw.appointments || []
-      const mapped: AppointmentItem[] = list.map((apt: any) => {
+      interface RawAppointment {
+        _id: string
+        datetime: string
+        type?: string
+        status?: AppointmentItem["status"]
+        reason?: string
+        patient?: { name?: string; phone?: string; gender?: string }
+      }
+      const mapped: AppointmentItem[] = (list as RawAppointment[]).map((apt) => {
         const dt = new Date(apt.datetime)
         return {
           id: apt._id,
@@ -138,12 +148,12 @@ function AppointmentsContent() {
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-primary">{"Appointments"}</h1>
-          <p className="text-muted-foreground mt-1">{"View and manage your scheduled patient consultations"}</p>
+          <h1 className="text-3xl font-bold text-primary">{t("appointmentsTitle")}</h1>
+          <p className="text-muted-foreground mt-1">{t("appointmentsSubtitle")}</p>
         </div>
         <Button variant="outline" onClick={fetchAppointments} className="bg-transparent">
           <RefreshCw className="mr-2 h-4 w-4" />
-          {"Refresh"}
+          {t("refresh")}
         </Button>
       </div>
 

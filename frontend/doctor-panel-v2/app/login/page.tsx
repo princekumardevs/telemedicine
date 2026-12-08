@@ -11,9 +11,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Loader2, Phone, Shield } from "lucide-react"
 import { useAuth } from "@/components/auth-context"
+import { useLanguage } from "@/components/language-context"
 import { API_URL } from "@/lib/api"
 
 export default function LoginPage() {
+  const { t } = useLanguage()
   const [step, setStep] = useState<"phone" | "otp">("phone")
   const [phone, setPhone] = useState("")
   const [otp, setOtp] = useState("")
@@ -42,8 +44,8 @@ export default function LoginPage() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to send OTP")
       setStep("otp")
-    } catch (err: any) {
-      setError(err.message || "Failed to send OTP")
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to send OTP")
     }
     setIsLoading(false)
   }
@@ -75,8 +77,8 @@ export default function LoginPage() {
 
     setSession(data.token, doctorProfile)
     router.push("/dashboard")
-  } catch (err: any) {
-    setError(err.message || "OTP verification failed")
+  } catch (err: unknown) {
+    setError(err instanceof Error ? err.message : "OTP verification failed")
   }
   setIsLoading(false)
 }
@@ -88,7 +90,7 @@ export default function LoginPage() {
           <div className="w-16 h-16 bg-primary rounded-full flex items-center justify-center mx-auto mb-4">
             <Shield className="h-8 w-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-primary">{"Doctor Login"}</h1>
+          <h1 className="text-2xl font-bold text-primary">{t("doctorLogin")}</h1>
           <p className="text-muted-foreground mt-2">{"Secure access to your telemedicine portal"}</p>
         </div>
 
