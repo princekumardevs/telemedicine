@@ -229,7 +229,7 @@ export default function LoginPage() {
                       }}
                       disabled={loading}
                     >
-                      Didn't receive OTP? Resend
+                      Didn&apos;t receive OTP? Resend
                     </button>
                   </div>
                 </form>

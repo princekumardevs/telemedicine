@@ -28,6 +28,7 @@ interface ConsultationData {
     message: string
     type?: "text" | "file"
     fileName?: string
+    fileData?: string
     timestamp: string
   }>
 }
@@ -39,6 +40,7 @@ interface ChatMessage {
   timestamp: string
   type: "text" | "file"
   fileName?: string
+  fileData?: string
 }
 
 export default function ConsultationPage({ params }: { params: { appointmentId: string } }) {
@@ -82,6 +84,7 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
                 timestamp: m.timestamp || new Date().toISOString(),
                 type: m.type === "file" ? "file" : "text",
                 fileName: m.fileName,
+                fileData: m.fileData,
               })),
             )
           }
@@ -329,28 +332,46 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
-    const msg: ChatMessage = {
-      id: Date.now().toString(),
-      sender: "patient",
-      message: `Shared file: ${file.name}`,
-      timestamp: new Date().toISOString(),
-      type: "file",
-      fileName: file.name,
+    if (file.size > 2 * 1024 * 1024) {
+      setMediaError("Chat attachment must be 2MB or smaller. Use Medical Records for larger files.")
+      if (fileInputRef.current) fileInputRef.current.value = ""
+      return
     }
-    setChatMessages((prev) => [...prev, msg])
-    socketRef.current?.emit("chat-message", params.appointmentId, msg)
 
-    const token = localStorage.getItem("authToken")
-    if (token) {
-      fetch(`${API_BASE_URL}/consultations/${params.appointmentId}/messages`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ message: msg.message, type: "file", fileName: file.name }),
-      }).catch(() => {})
+    const reader = new FileReader()
+    reader.onload = () => {
+      const fileData = String(reader.result || "")
+      const msg: ChatMessage = {
+        id: Date.now().toString(),
+        sender: "patient",
+        message: `Shared file: ${file.name}`,
+        timestamp: new Date().toISOString(),
+        type: "file",
+        fileName: file.name,
+        fileData,
+      }
+      setChatMessages((prev) => [...prev, msg])
+      socketRef.current?.emit("chat-message", params.appointmentId, msg)
+
+      const token = localStorage.getItem("authToken")
+      if (token) {
+        fetch(`${API_BASE_URL}/consultations/${params.appointmentId}/messages`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            message: msg.message,
+            type: "file",
+            fileName: file.name,
+            fileSize: `${Math.ceil(file.size / 1024)} KB`,
+            fileData,
+          }),
+        }).catch(() => {})
+      }
     }
+    reader.readAsDataURL(file)
 
     if (fileInputRef.current) fileInputRef.current.value = ""
   }
@@ -554,8 +575,18 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
                         >
                           {message.type === "file" ? (
                             <div className="flex items-center space-x-2">
-                              <Upload className="w-4 h-4" />
-                              <span>{message.fileName || message.message}</span>
+                              <Upload className="w-4 h-4 shrink-0" />
+                              {message.fileData ? (
+                                <a
+                                  href={message.fileData}
+                                  download={message.fileName || "attachment"}
+                                  className="underline break-all"
+                                >
+                                  {message.fileName || message.message}
+                                </a>
+                              ) : (
+                                <span>{message.fileName || message.message}</span>
+                              )}
                             </div>
                           ) : (
                             <p>{message.message}</p>
@@ -599,7 +630,7 @@ export default function ConsultationPage({ params }: { params: { appointmentId: 
                         className="w-full border-gray-600 text-gray-300 hover:bg-gray-700 bg-transparent"
                       >
                         <Upload className="w-4 h-4 mr-2" />
-                        Share File Name
+                        Attach File (≤ 2MB)
                       </Button>
                     </div>
                   </div>

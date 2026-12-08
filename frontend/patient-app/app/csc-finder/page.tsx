@@ -10,6 +10,7 @@ import { AuthGuard } from "@/components/auth/auth-guard"
 import { MapPin, Search, Phone, Clock, ArrowLeft, Navigation, Star } from "lucide-react"
 import Link from "next/link"
 import { API_BASE_URL } from "@/lib/api"
+import { useLanguage } from "@/components/language-context"
 
 interface CSCCenter {
   id: string
@@ -25,6 +26,7 @@ interface CSCCenter {
 }
 
 export default function CSCFinderPage() {
+  const { t } = useLanguage()
   const [searchQuery, setSearchQuery] = useState("")
   const [centers, setCenters] = useState<CSCCenter[]>([])
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null)
@@ -100,10 +102,10 @@ export default function CSCFinderPage() {
             <div className="text-center mb-8">
               <Link href="/dashboard" className="inline-flex items-center text-blue-900 hover:text-blue-700 mb-4">
                 <ArrowLeft className="w-4 h-4 mr-2" />
-                Back to Dashboard
+                {t("backToDashboard")}
               </Link>
-              <h2 className="text-3xl font-bold text-blue-900 mb-2">Find CSC Centers</h2>
-              <p className="text-gray-600">Locate nearest Common Service Centers for assisted healthcare services</p>
+              <h2 className="text-3xl font-bold text-blue-900 mb-2">{t("findCscTitle")}</h2>
+              <p className="text-gray-600">{t("findCscSubtitle")}</p>
             </div>
 
             <Card className="border-2 border-blue-100 mb-8">

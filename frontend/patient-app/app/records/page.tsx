@@ -24,6 +24,7 @@ import {
 import Link from "next/link"
 import { API_BASE_URL } from "@/lib/api"
 import { downloadPrescriptionPdf } from "@/lib/prescription-pdf"
+import { useLanguage } from "@/components/language-context"
 
 interface MedicalRecord {
   id: string
@@ -63,6 +64,7 @@ interface ConsultationHistory {
 }
 
 export default function RecordsPage() {
+  const { t } = useLanguage()
   const [records, setRecords] = useState<MedicalRecord[]>([])
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([])
   const [consultations, setConsultations] = useState<ConsultationHistory[]>([])
@@ -340,10 +342,10 @@ export default function RecordsPage() {
             <div className="text-center mb-8">
               <Link href="/dashboard" className="inline-flex items-center text-blue-900 hover:text-blue-700 mb-4">
                 <ArrowLeft className="w-4 h-4 mr-2" />
-                Back to Dashboard
+                {t("backToDashboard")}
               </Link>
-              <h2 className="text-3xl font-bold text-blue-900 mb-2">Medical Records</h2>
-              <p className="text-gray-600">View and manage your medical documents and prescriptions</p>
+              <h2 className="text-3xl font-bold text-blue-900 mb-2">{t("medicalRecords")}</h2>
+              <p className="text-gray-600">{t("medicalRecordsSubtitle")}</p>
             </div>
 
             {error && (
@@ -584,7 +586,7 @@ export default function RecordsPage() {
 
                               {prescription.notes && (
                                 <div>
-                                  <h4 className="font-semibold text-blue-900 mb-2">Doctor's Notes</h4>
+                                  <h4 className="font-semibold text-blue-900 mb-2">Doctor&apos;s Notes</h4>
                                   <p className="text-gray-700 bg-gray-50 p-3 rounded-lg">{prescription.notes}</p>
                                 </div>
                               )}

@@ -9,6 +9,7 @@ import { AuthGuard } from "@/components/auth/auth-guard"
 import { Stethoscope, Star, Clock, ArrowLeft, Calendar, Search } from "lucide-react"
 import Link from "next/link"
 import { API_BASE_URL } from "@/lib/api"
+import { useLanguage } from "@/components/language-context"
 
 interface Doctor {
   id: string
@@ -24,6 +25,7 @@ interface Doctor {
 }
 
 export default function SuggestedDoctorsPage() {
+  const { t } = useLanguage()
   const [symptomData, setSymptomData] = useState<any>(null)
   const [doctors, setDoctors] = useState<Doctor[]>([])
   const [loading, setLoading] = useState(false)
@@ -110,8 +112,8 @@ export default function SuggestedDoctorsPage() {
                 <ArrowLeft className="w-4 h-4 mr-2" />
                 Back to Symptoms
               </Link>
-              <h2 className="text-3xl font-bold text-blue-900 mb-2">Recommended Doctors</h2>
-              <p className="text-gray-600">Based on your symptoms, here are the best specialists for you</p>
+              <h2 className="text-3xl font-bold text-blue-900 mb-2">{t("recommendedDoctors")}</h2>
+              <p className="text-gray-600">{t("recommendedDoctorsSubtitle")}</p>
             </div>
 
             {/* Symptom Summary */}
@@ -254,7 +256,7 @@ export default function SuggestedDoctorsPage() {
                 <div className="text-center">
                   <h4 className="font-semibold text-red-800 mb-2">Emergency Situations</h4>
                   <p className="text-sm text-red-700">
-                    If you're experiencing severe symptoms, chest pain, difficulty breathing, or any life-threatening
+                    If you&apos;re experiencing severe symptoms, chest pain, difficulty breathing, or any life-threatening
                     condition, please call <strong>108</strong> (Emergency Services) immediately or visit the nearest
                     hospital.
                   </p>

@@ -11,6 +11,7 @@ import { AuthGuard } from "@/components/auth/auth-guard"
 import { Heart, ArrowLeft, ArrowRight, AlertCircle } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { useLanguage } from "@/components/language-context"
 
 interface Symptom {
   id: string
@@ -36,6 +37,7 @@ const commonSymptoms: Symptom[] = [
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api"
 
 export default function SymptomsPage() {
+  const { t } = useLanguage()
   const [step, setStep] = useState(1)
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([])
   const [additionalInfo, setAdditionalInfo] = useState("")
@@ -115,10 +117,10 @@ export default function SymptomsPage() {
             <div className="text-center mb-8">
               <Link href="/dashboard" className="inline-flex items-center text-blue-900 hover:text-blue-700 mb-4">
                 <ArrowLeft className="w-4 h-4 mr-2" />
-                Back to Dashboard
+                {t("backToDashboard")}
               </Link>
-              <h2 className="text-3xl font-bold text-blue-900 mb-2">Symptom Check</h2>
-              <p className="text-gray-600">Help us understand your symptoms to recommend the right specialist</p>
+              <h2 className="text-3xl font-bold text-blue-900 mb-2">{t("symptomCheckTitle")}</h2>
+              <p className="text-gray-600">{t("symptomCheckSubtitle")}</p>
             </div>
 
             {/* Progress Indicator */}
@@ -275,7 +277,7 @@ export default function SymptomsPage() {
                           <h4 className="font-semibold text-yellow-800 mb-1">Important Notice</h4>
                           <p className="text-sm text-yellow-700">
                             This symptom checker is for informational purposes only and does not replace professional
-                            medical advice. If you're experiencing severe symptoms or a medical emergency, please
+                            medical advice. If you&apos;re experiencing severe symptoms or a medical emergency, please
                             contact emergency services immediately.
                           </p>
                         </div>

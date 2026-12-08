@@ -11,6 +11,7 @@ import { AuthGuard } from "@/components/auth/auth-guard"
 import { Search, Stethoscope, Star, Clock, ArrowLeft, Calendar, Filter } from "lucide-react"
 import Link from "next/link"
 import { API_BASE_URL } from "@/lib/api"
+import { useLanguage } from "@/components/language-context"
 
 interface Doctor {
   id: string
@@ -40,6 +41,7 @@ const specialities = [
 ]
 
 export default function SearchPage() {
+  const { t } = useLanguage()
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedSpeciality, setSelectedSpeciality] = useState("All Specialities")
   const [availabilityFilter, setAvailabilityFilter] = useState("all")
@@ -143,10 +145,10 @@ export default function SearchPage() {
             <div className="text-center mb-8">
               <Link href="/dashboard" className="inline-flex items-center text-blue-900 hover:text-blue-700 mb-4">
                 <ArrowLeft className="w-4 h-4 mr-2" />
-                Back to Dashboard
+                {t("backToDashboard")}
               </Link>
-              <h2 className="text-3xl font-bold text-blue-900 mb-2">Find Doctors</h2>
-              <p className="text-gray-600">Search for doctors by name, speciality, or location</p>
+              <h2 className="text-3xl font-bold text-blue-900 mb-2">{t("findDoctors")}</h2>
+              <p className="text-gray-600">{t("findDoctorsSubtitle")}</p>
             </div>
 
             {/* Search and Filters */}

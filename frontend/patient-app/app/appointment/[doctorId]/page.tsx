@@ -372,7 +372,7 @@ export default function AppointmentPage({ params }: { params: { doctorId: string
                 <Card className="border-2 border-blue-100">
                   <CardHeader>
                     <CardTitle className="text-blue-900">Choose Booking Option</CardTitle>
-                    <CardDescription>Select how you'd like to book your consultation</CardDescription>
+                    <CardDescription>Select how you&apos;d like to book your consultation</CardDescription>
                   </CardHeader>
                   <CardContent>
                     {error && (
@@ -508,7 +508,7 @@ export default function AppointmentPage({ params }: { params: { doctorId: string
 
                     {bookingType === "queue" && doctor.status === "online" && (
                       <p className="text-sm text-gray-600 text-center mt-3">
-                        You'll be added to the queue and notified when it's your turn
+                        You&apos;ll be added to the queue and notified when it&apos;s your turn
                       </p>
                     )}
                   </CardContent>

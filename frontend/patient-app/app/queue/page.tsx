@@ -10,6 +10,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { io } from "socket.io-client"
 import { API_BASE_URL, SOCKET_URL } from "@/lib/api"
+import { useLanguage } from "@/components/language-context"
 
 interface QueueData {
   doctorId: string
@@ -21,6 +22,7 @@ interface QueueData {
 }
 
 export default function QueuePage() {
+  const { t } = useLanguage()
   const [queueData, setQueueData] = useState<QueueData | null>(null)
   const [currentPosition, setCurrentPosition] = useState(0)
   const [estimatedWait, setEstimatedWait] = useState("")
@@ -206,10 +208,10 @@ export default function QueuePage() {
             <div className="text-center mb-8">
               <Link href="/dashboard" className="inline-flex items-center text-blue-900 hover:text-blue-700 mb-4">
                 <ArrowLeft className="w-4 h-4 mr-2" />
-                Back to Dashboard
+                {t("backToDashboard")}
               </Link>
-              <h2 className="text-3xl font-bold text-blue-900 mb-2">Waiting Room</h2>
-              <p className="text-gray-600">You're in the queue for consultation with {queueData.doctorName}</p>
+              <h2 className="text-3xl font-bold text-blue-900 mb-2">{t("waitingRoom")}</h2>
+              <p className="text-gray-600">You&apos;re in the queue for consultation with {queueData.doctorName}</p>
             </div>
 
             {/* Queue Status */}
@@ -248,7 +250,7 @@ export default function QueuePage() {
                       className="w-full bg-green-600 hover:bg-green-700 text-white py-3 text-lg font-semibold"
                     >
                       <Video className="w-5 h-5 mr-2" />
-                      Join Video Consultation
+                      {t("joinVideoConsult")}
                     </Button>
                   </div>
                 ) : (
@@ -313,7 +315,7 @@ export default function QueuePage() {
                       onClick={handleLeaveQueue}
                       className="w-full border-red-300 text-red-600 hover:bg-red-50 bg-transparent"
                     >
-                      Leave Queue
+                      {t("leaveQueue")}
                     </Button>
                   )}
                 </div>
@@ -333,7 +335,7 @@ export default function QueuePage() {
                     </div>
                     <div>
                       <p className="font-medium text-blue-900">Keep this page open</p>
-                      <p>You'll be notified when it's your turn</p>
+                      <p>You&apos;ll be notified when it&apos;s your turn</p>
                     </div>
                   </div>
                   <div className="flex items-start space-x-3">
@@ -342,7 +344,7 @@ export default function QueuePage() {
                     </div>
                     <div>
                       <p className="font-medium text-blue-900">Prepare your questions</p>
-                      <p>Think about what you'd like to discuss with the doctor</p>
+                      <p>Think about what you&apos;d like to discuss with the doctor</p>
                     </div>
                   </div>
                   <div className="flex items-start space-x-3">

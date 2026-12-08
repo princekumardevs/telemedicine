@@ -13,6 +13,7 @@ import { AuthGuard } from "@/components/auth/auth-guard"
 import { useAuth } from "@/hooks/use-auth"
 import { User, Phone } from "lucide-react"
 import { useRouter } from "next/navigation"
+import { useLanguage } from "@/components/language-context"
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api"
 
@@ -31,6 +32,7 @@ const allowedFields = [
 
 export default function ProfilePage() {
   const { user, updateUser } = useAuth()
+  const { t } = useLanguage()
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -124,8 +126,8 @@ export default function ProfilePage() {
         <div className="container mx-auto px-4 py-8">
           <div className="max-w-2xl mx-auto">
             <div className="text-center mb-8">
-              <h2 className="text-3xl font-bold text-blue-900 mb-2">Complete Your Profile</h2>
-              <p className="text-gray-600">Help us provide you with better healthcare services</p>
+              <h2 className="text-3xl font-bold text-blue-900 mb-2">{t("completeProfile")}</h2>
+              <p className="text-gray-600">{t("completeProfileSubtitle")}</p>
             </div>
 
             <Card className="border-2 border-blue-100 shadow-lg">
