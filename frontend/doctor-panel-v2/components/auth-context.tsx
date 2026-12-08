@@ -2,104 +2,135 @@
 
 import type React from "react"
 import { createContext, useContext, useEffect, useState } from "react"
+import { API_URL } from "@/lib/api"
 
-interface Doctor {
-  id: string
-  firstName: string
-  lastName: string
-  email: string
+export interface Doctor {
+  _id: string
+  id?: string
+  name: string
+  email?: string
   phone: string
-  specialization: string
-  medicalLicenseNumber: string
-  isVerified: boolean
+  gender?: string
+  dob?: string
+  speciality: string
+  qualifications?: string[]
+  experience?: number
+  licenseNumber: string
+  bio?: string
+  verified: boolean
   status: "online" | "busy" | "offline"
+  languages?: string[]
+  location?: string
+  availability?: Array<{
+    day: string
+    enabled: boolean
+    startTime: string
+    endTime: string
+  }>
+  profilePicture?: string
 }
 
 interface AuthContextType {
   doctor: Doctor | null
+  token: string | null
   isLoading: boolean
-  login: (phone: string, otp: string) => Promise<boolean>
+  setSession: (token: string, doctor: Doctor) => void
   logout: () => void
-  updateStatus: (status: "online" | "busy" | "offline") => void
+  refreshProfile: () => Promise<void>
+  updateStatus: (status: "online" | "busy" | "offline") => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [doctor, setDoctor] = useState<Doctor | null>(null)
+  const [token, setToken] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
-    // Check for existing session on mount
-    const checkAuth = async () => {
+    const initAuth = async () => {
       try {
-        const token = localStorage.getItem("doctor_token")
-        if (token) {
-          // Mock API call to verify token and get doctor data
-          const mockDoctor: Doctor = {
-            id: "1",
-            firstName: "Dr. Rajesh",
-            lastName: "Sharma",
-            email: "dr.sharma@example.com",
-            phone: "9876543210",
-            specialization: "General Medicine",
-            medicalLicenseNumber: "MH12345",
-            isVerified: true,
-            status: "online",
-          }
-          setDoctor(mockDoctor)
+        const storedToken = localStorage.getItem("authToken")
+        const storedProfile = localStorage.getItem("doctorProfile")
+        if (storedToken && storedProfile && storedProfile !== "undefined") {
+          const parsed = JSON.parse(storedProfile)
+          setToken(storedToken)
+          setDoctor(parsed)
+        } else {
+          localStorage.removeItem("authToken")
+          localStorage.removeItem("doctorProfile")
         }
-      } catch (error) {
-        console.error("Auth check failed:", error)
-        localStorage.removeItem("doctor_token")
+      } catch {
+        localStorage.removeItem("authToken")
+        localStorage.removeItem("doctorProfile")
       } finally {
         setIsLoading(false)
       }
     }
 
-    checkAuth()
+    initAuth()
   }, [])
 
-  const login = async (phone: string, otp: string): Promise<boolean> => {
-    try {
-      // Mock API call
-      if (otp === "123456") {
-        const mockDoctor: Doctor = {
-          id: "1",
-          firstName: "Dr. Rajesh",
-          lastName: "Sharma",
-          email: "dr.sharma@example.com",
-          phone,
-          specialization: "General Medicine",
-          medicalLicenseNumber: "MH12345",
-          isVerified: true,
-          status: "online",
-        }
+  const setSession = (newToken: string, doctorProfile: Doctor) => {
+    localStorage.setItem("authToken", newToken)
+    localStorage.setItem("doctorProfile", JSON.stringify(doctorProfile))
+    setToken(newToken)
+    setDoctor(doctorProfile)
+  }
 
-        localStorage.setItem("doctor_token", "mock_jwt_token")
-        setDoctor(mockDoctor)
-        return true
+  const refreshProfile = async () => {
+    const activeToken = token || localStorage.getItem("authToken")
+    if (!activeToken) return
+    try {
+      const res = await fetch(`${API_URL}/profile`, {
+        headers: { Authorization: `Bearer ${activeToken}` },
+      })
+      if (res.ok) {
+        const fresh = await res.json()
+        localStorage.setItem("doctorProfile", JSON.stringify(fresh))
+        setDoctor(fresh)
       }
-      return false
-    } catch (error) {
-      console.error("Login failed:", error)
-      return false
+    } catch {
+      // keep existing profile
     }
   }
 
   const logout = () => {
-    localStorage.removeItem("doctor_token")
+    localStorage.removeItem("authToken")
+    localStorage.removeItem("doctorProfile")
+    setToken(null)
     setDoctor(null)
   }
 
-  const updateStatus = (status: "online" | "busy" | "offline") => {
-    if (doctor) {
-      setDoctor({ ...doctor, status })
+  const updateStatus = async (status: "online" | "busy" | "offline") => {
+    if (!doctor) return
+    const updated = { ...doctor, status }
+    setDoctor(updated)
+    localStorage.setItem("doctorProfile", JSON.stringify(updated))
+
+    const activeToken = token || localStorage.getItem("authToken")
+    if (activeToken) {
+      try {
+        await fetch(`${API_URL}/profile`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${activeToken}`,
+          },
+          body: JSON.stringify({ status }),
+        })
+      } catch {
+        // ignore transient network failure
+      }
     }
   }
 
   return (
-    <AuthContext.Provider value={{ doctor, isLoading, login, logout, updateStatus }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider
+      value={{ doctor, token, isLoading, setSession, logout, refreshProfile, updateStatus }}
+    >
+      {children}
+    </AuthContext.Provider>
   )
 }
 

@@ -1,6 +1,7 @@
 "use client"
+
 import { useState, useEffect, useRef } from "react"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { ProtectedRoute } from "@/components/protected-route"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -8,250 +9,549 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Separator } from "@/components/ui/separator"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Video,
   VideoOff,
   Mic,
   MicOff,
   PhoneOff,
-  FileText,
   User,
   Clock,
-  AlertCircle,
   Send,
-  Paperclip,
-  Maximize2,
-  Minimize2,
-  Settings,
   ScreenShare,
   ScreenShareOff,
-  CameraOff,
+  ShieldCheck,
+  Plus,
+  Trash2,
 } from "lucide-react"
-
-interface Patient {
-  id: string
-  name: string
-  age: number
-  gender: string
-  phone: string
-  email?: string
-  reason: string
-  symptoms: string[]
-  medicalHistory: string[]
-  currentMedications: string[]
-  allergies: string[]
-  vitalSigns: {
-    bloodPressure?: string
-    temperature?: string
-    heartRate?: string
-    weight?: string
-  }
-}
+import { io, Socket } from "socket.io-client"
+import { useAuth } from "@/components/auth-context"
+import { API_URL, SOCKET_URL, getIceServers } from "@/lib/api"
 
 interface ChatMessage {
   id: string
   sender: "doctor" | "patient"
   message: string
-  timestamp: Date
+  timestamp: string
   type: "text" | "file"
   fileName?: string
-  fileSize?: string
 }
 
-interface ConsultationNote {
-  id: string
-  timestamp: Date
-  note: string
-  category: "observation" | "diagnosis" | "treatment" | "follow-up"
+interface MedicationDraft {
+  name: string
+  dosage: string
+  frequency: string
+  duration: string
+  instructions: string
 }
-
-const mockPatient: Patient = {
-  id: "1",
-  name: "Rajesh Kumar",
-  age: 45,
-  gender: "Male",
-  phone: "9876543210",
-  email: "rajesh.kumar@email.com",
-  reason: "Regular checkup and blood pressure monitoring",
-  symptoms: ["High BP", "Headache", "Dizziness"],
-  medicalHistory: ["Hypertension", "Diabetes Type 2"],
-  currentMedications: ["Metformin", "Amlodipine"],
-  allergies: ["Penicillin"],
-  vitalSigns: {
-    bloodPressure: "140/90",
-    temperature: "98.6°F",
-    heartRate: "78 bpm",
-    weight: "75 kg",
-  },
-}
-
-const mockChatMessages: ChatMessage[] = [
-  {
-    id: "1",
-    sender: "patient",
-    message: "Hello Doctor, I'm ready for the consultation",
-    timestamp: new Date(Date.now() - 300000),
-    type: "text",
-  },
-  {
-    id: "2",
-    sender: "doctor",
-    message: "Hello Mr. Kumar, I can see you clearly. How are you feeling today?",
-    timestamp: new Date(Date.now() - 240000),
-    type: "text",
-  },
-  {
-    id: "3",
-    sender: "patient",
-    message: "I've been having headaches and my BP seems high",
-    timestamp: new Date(Date.now() - 180000),
-    type: "text",
-  },
-]
 
 function ConsultationContent() {
   const params = useParams()
+  const router = useRouter()
   const appointmentId = params.appointmentId as string
+  const { token, doctor } = useAuth()
 
-  // Video/Audio states
+  const [consultation, setConsultation] = useState<any>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [consentGiven, setConsentGiven] = useState(false)
+
   const [isVideoOn, setIsVideoOn] = useState(true)
   const [isAudioOn, setIsAudioOn] = useState(true)
   const [isScreenSharing, setIsScreenSharing] = useState(false)
-  const [isCallActive, setIsCallActive] = useState(true)
+  const [callStatus, setCallStatus] = useState<"connecting" | "connected" | "ended">("connecting")
   const [callDuration, setCallDuration] = useState(0)
-  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [mediaError, setMediaError] = useState<string | null>(null)
 
-  // Chat states
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(mockChatMessages)
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
   const [newMessage, setNewMessage] = useState("")
-  const [unreadCount, setUnreadCount] = useState(0)
 
-  // Notes states
-  const [consultationNotes, setConsultationNotes] = useState<ConsultationNote[]>([])
-  const [newNote, setNewNote] = useState("")
-  const [noteCategory, setNoteCategory] = useState<"observation" | "diagnosis" | "treatment" | "follow-up">(
-    "observation",
-  )
+  // Clinical Note quick form
+  const [noteCategory, setNoteCategory] = useState("observation")
+  const [noteContent, setNoteContent] = useState("")
+  const [noteStatus, setNoteStatus] = useState("")
 
-  // Patient data
-  const [patient] = useState<Patient>(mockPatient)
+  // Prescription quick form
+  const [diagnosis, setDiagnosis] = useState("")
+  const [rxNotes, setRxNotes] = useState("")
+  const [medications, setMedications] = useState<MedicationDraft[]>([
+    { name: "", dosage: "", frequency: "Twice daily", duration: "5 days", instructions: "After meals" },
+  ])
+  const [rxStatus, setRxStatus] = useState("")
 
-  // Refs
-  const doctorVideoRef = useRef<HTMLVideoElement>(null)
-  const patientVideoRef = useRef<HTMLVideoElement>(null)
-  const chatScrollRef = useRef<HTMLDivElement>(null)
+  const localVideoRef = useRef<HTMLVideoElement>(null)
+  const remoteVideoRef = useRef<HTMLVideoElement>(null)
+  const socketRef = useRef<Socket | null>(null)
+  const pcRef = useRef<RTCPeerConnection | null>(null)
+  const localStreamRef = useRef<MediaStream | null>(null)
+  const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([])
 
-  // Timer effect
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCallDuration((prev) => prev + 1)
-    }, 1000)
+    if (!token || !appointmentId) return
+    const fetchConsultation = async () => {
+      try {
+        const res = await fetch(`${API_URL}/consultations/${appointmentId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        if (!res.ok) {
+          setLoadError("Consultation not found or access denied.")
+          return
+        }
+        const data = await res.json()
+        setConsultation(data)
+        if (Array.isArray(data.messages)) {
+          setChatMessages(
+            data.messages.map((m: any, idx: number) => ({
+              id: m._id || `${idx}-${m.timestamp}`,
+              sender: m.senderRole === "DOCTOR" ? "doctor" : "patient",
+              message: m.message,
+              timestamp: m.timestamp || new Date().toISOString(),
+              type: m.type === "file" ? "file" : "text",
+              fileName: m.fileName,
+            })),
+          )
+        }
+      } catch {
+        setLoadError("Failed to load consultation details.")
+      }
+    }
+    fetchConsultation()
+  }, [appointmentId, token])
 
-    return () => clearInterval(timer)
-  }, [])
-
-  // Auto-scroll chat
   useEffect(() => {
-    if (chatScrollRef.current) {
-      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight
-    }
-  }, [chatMessages])
+    if (!consultation || !consentGiven) return
 
-  // Mock WebRTC setup
-  useEffect(() => {
-    // In a real implementation, this would initialize WebRTC
-    if (doctorVideoRef.current) {
-      // Mock video stream
-      doctorVideoRef.current.src = "/doctor-video-feed.jpg"
+    let isMounted = true
+    const roomId = consultation.appointmentId || appointmentId
+    const timer = setInterval(() => setCallDuration((p) => p + 1), 1000)
+
+    const flushPendingCandidates = async () => {
+      const pc = pcRef.current
+      if (!pc || !pc.remoteDescription) return
+      while (pendingCandidatesRef.current.length > 0) {
+        const candidate = pendingCandidatesRef.current.shift()
+        if (candidate) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate))
+          } catch {
+            // ignore
+          }
+        }
+      }
     }
-    if (patientVideoRef.current) {
-      patientVideoRef.current.src = "/patient-video-feed.jpg"
+
+    const setupCall = async () => {
+      const pc = new RTCPeerConnection({
+        iceServers: getIceServers(),
+      })
+      pcRef.current = pc
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          socketRef.current?.emit("candidate", roomId, event.candidate)
+        }
+      }
+
+      pc.ontrack = (event) => {
+        if (remoteVideoRef.current && event.streams[0]) {
+          remoteVideoRef.current.srcObject = event.streams[0]
+        }
+        setCallStatus("connected")
+      }
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "connected") setCallStatus("connected")
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+        if (!isMounted) {
+          stream.getTracks().forEach((t) => t.stop())
+          return
+        }
+        localStreamRef.current = stream
+        if (localVideoRef.current) localVideoRef.current.srcObject = stream
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream))
+      } catch {
+        setMediaError("Camera/microphone access unavailable. Chat and clinical tools remain active.")
+      }
+
+      const socket = io(SOCKET_URL, { auth: { token } })
+      socketRef.current = socket
+
+      socket.on("user-joined", async () => {
+        if (!pcRef.current) return
+        try {
+          const offer = await pcRef.current.createOffer()
+          await pcRef.current.setLocalDescription(offer)
+          socket.emit("offer", roomId, offer)
+        } catch {
+          // ignore
+        }
+      })
+
+      socket.on("offer", async (offer: RTCSessionDescriptionInit) => {
+        if (!pcRef.current) return
+        try {
+          await pcRef.current.setRemoteDescription(new RTCSessionDescription(offer))
+          await flushPendingCandidates()
+          const answer = await pcRef.current.createAnswer()
+          await pcRef.current.setLocalDescription(answer)
+          socket.emit("answer", roomId, answer)
+          setCallStatus("connected")
+        } catch {
+          // ignore
+        }
+      })
+
+      socket.on("answer", async (answer: RTCSessionDescriptionInit) => {
+        if (!pcRef.current) return
+        try {
+          await pcRef.current.setRemoteDescription(new RTCSessionDescription(answer))
+          await flushPendingCandidates()
+          setCallStatus("connected")
+        } catch {
+          // ignore
+        }
+      })
+
+      socket.on("candidate", async (candidate: RTCIceCandidateInit) => {
+        if (!pcRef.current) return
+        if (pcRef.current.remoteDescription) {
+          try {
+            await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate))
+          } catch {
+            // ignore
+          }
+        } else {
+          pendingCandidatesRef.current.push(candidate)
+        }
+      })
+
+      socket.on("chat-message", (incoming: ChatMessage) => {
+        setChatMessages((prev) => [...prev, incoming])
+      })
+
+      socket.on("user-left", () => {
+        setCallStatus("connecting")
+      })
+
+      socket.emit("join-room", roomId)
     }
-  }, [])
+
+    setupCall()
+
+    return () => {
+      isMounted = false
+      clearInterval(timer)
+      socketRef.current?.emit("leave-room", roomId)
+      socketRef.current?.disconnect()
+      localStreamRef.current?.getTracks().forEach((t) => t.stop())
+      pcRef.current?.close()
+    }
+  }, [consultation, consentGiven, appointmentId])
+
+  const handleGiveConsent = () => {
+    setConsentGiven(true)
+    if (token) {
+      fetch(`${API_URL}/consultations/${appointmentId}/consent`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {})
+    }
+  }
+
+  const toggleVideo = () => {
+    setIsVideoOn((prev) => {
+      const next = !prev
+      localStreamRef.current?.getVideoTracks().forEach((t) => {
+        t.enabled = next
+      })
+      return next
+    })
+  }
+
+  const toggleAudio = () => {
+    setIsAudioOn((prev) => {
+      const next = !prev
+      localStreamRef.current?.getAudioTracks().forEach((t) => {
+        t.enabled = next
+      })
+      return next
+    })
+  }
+
+  const toggleScreenShare = async () => {
+    if (!pcRef.current) return
+    if (!isScreenSharing) {
+      try {
+        const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true })
+        const screenTrack = screenStream.getVideoTracks()[0]
+        const sender = pcRef.current.getSenders().find((s) => s.track?.kind === "video")
+        if (sender && screenTrack) {
+          await sender.replaceTrack(screenTrack)
+          if (localVideoRef.current) localVideoRef.current.srcObject = screenStream
+          setIsScreenSharing(true)
+          screenTrack.onended = async () => {
+            const camTrack = localStreamRef.current?.getVideoTracks()[0]
+            if (camTrack && sender) await sender.replaceTrack(camTrack)
+            if (localVideoRef.current && localStreamRef.current) {
+              localVideoRef.current.srcObject = localStreamRef.current
+            }
+            setIsScreenSharing(false)
+          }
+        }
+      } catch {
+        // user cancelled screen share
+      }
+    } else {
+      const camTrack = localStreamRef.current?.getVideoTracks()[0]
+      const sender = pcRef.current.getSenders().find((s) => s.track?.kind === "video")
+      if (camTrack && sender) await sender.replaceTrack(camTrack)
+      if (localVideoRef.current && localStreamRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current
+      }
+      setIsScreenSharing(false)
+    }
+  }
+
+  const handleEndCall = async () => {
+    setCallStatus("ended")
+    localStreamRef.current?.getTracks().forEach((t) => t.stop())
+    pcRef.current?.close()
+    socketRef.current?.emit("leave-room", appointmentId)
+    socketRef.current?.disconnect()
+
+    if (token) {
+      await Promise.all([
+        fetch(`${API_URL}/consultations/${appointmentId}/end`, {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => {}),
+        fetch(`${API_URL}/queue/end`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ appointmentId }),
+        }).catch(() => {}),
+      ])
+    }
+
+    router.push("/queue")
+  }
+
+  const handleSendMessage = async () => {
+    if (!newMessage.trim()) return
+    const msg: ChatMessage = {
+      id: Date.now().toString(),
+      sender: "doctor",
+      message: newMessage.trim(),
+      timestamp: new Date().toISOString(),
+      type: "text",
+    }
+    setChatMessages((prev) => [...prev, msg])
+    setNewMessage("")
+    socketRef.current?.emit("chat-message", appointmentId, msg)
+
+    if (token) {
+      fetch(`${API_URL}/consultations/${appointmentId}/messages`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ message: msg.message, type: "text" }),
+      }).catch(() => {})
+    }
+  }
+
+  const handleSaveNote = async () => {
+    if (!token || !noteContent.trim()) return
+    setNoteStatus("")
+    const res = await fetch(`${API_URL}/notes`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        patientId: consultation?.patientId,
+        patientName: consultation?.patientName || "Patient",
+        appointmentId,
+        category: noteCategory,
+        title: `Consultation Note (${new Date().toLocaleDateString("en-IN")})`,
+        content: noteContent.trim(),
+      }),
+    })
+    if (res.ok) {
+      setNoteContent("")
+      setNoteStatus("Note saved to EHR.")
+    } else {
+      setNoteStatus("Failed to save note.")
+    }
+  }
+
+  const handleIssuePrescription = async () => {
+    if (!token) return
+    const validMeds = medications.filter((m) => m.name.trim() && m.dosage.trim())
+    if (!diagnosis.trim() || validMeds.length === 0) {
+      setRxStatus("Enter diagnosis and at least one medication.")
+      return
+    }
+    setRxStatus("")
+    const res = await fetch(`${API_URL}/prescriptions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        patientId: consultation?.patientId,
+        patientName: consultation?.patientName || "Patient",
+        appointmentId,
+        diagnosis: diagnosis.trim(),
+        medications: validMeds,
+        notes: rxNotes.trim(),
+        status: "sent",
+      }),
+    })
+    if (res.ok) {
+      setDiagnosis("")
+      setRxNotes("")
+      setMedications([
+        { name: "", dosage: "", frequency: "Twice daily", duration: "5 days", instructions: "After meals" },
+      ])
+      setRxStatus("E-Prescription issued to patient.")
+    } else {
+      setRxStatus("Failed to issue prescription.")
+    }
+  }
 
   const formatDuration = (seconds: number) => {
     const mins = Math.floor(seconds / 60)
     const secs = seconds % 60
-    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
   }
 
-  const handleSendMessage = () => {
-    if (newMessage.trim()) {
-      const message: ChatMessage = {
-        id: Date.now().toString(),
-        sender: "doctor",
-        message: newMessage,
-        timestamp: new Date(),
-        type: "text",
-      }
-      setChatMessages((prev) => [...prev, message])
-      setNewMessage("")
-    }
+  if (loadError) {
+    return (
+      <div className="p-8 text-center space-y-4">
+        <p className="text-red-600 font-semibold">{loadError}</p>
+        <Button onClick={() => router.push("/queue")}>Back to Queue</Button>
+      </div>
+    )
   }
 
-  const handleAddNote = () => {
-    if (newNote.trim()) {
-      const note: ConsultationNote = {
-        id: Date.now().toString(),
-        timestamp: new Date(),
-        note: newNote,
-        category: noteCategory,
-      }
-      setConsultationNotes((prev) => [...prev, note])
-      setNewNote("")
-    }
+  if (!consultation) {
+    return <div className="p-8 text-center text-muted-foreground">Loading consultation room...</div>
   }
 
-  const handleEndCall = () => {
-    setIsCallActive(false)
-    // Navigate back to queue or dashboard
-    window.location.href = "/queue"
+  if (!consentGiven) {
+    return (
+      <div className="p-6 max-w-xl mx-auto">
+        <Card>
+          <CardHeader className="text-center">
+            <ShieldCheck className="w-10 h-10 text-primary mx-auto mb-2" />
+            <CardTitle>{"Start Teleconsultation"}</CardTitle>
+            <CardDescription>
+              {`Confirm readiness to begin 1:1 consultation with ${consultation.patientName || "Patient"}`}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4 text-sm text-muted-foreground">
+            <p>
+              {
+                "Your camera and microphone will be enabled for this encrypted WebRTC session. Ensure clinical privacy before joining."
+              }
+            </p>
+            <div className="flex gap-3">
+              <Button variant="outline" className="flex-1" onClick={() => router.push("/queue")}>
+                {"Cancel"}
+              </Button>
+              <Button className="flex-1" onClick={handleGiveConsent}>
+                {"Join Video Room"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
   }
 
-  const toggleVideo = () => {
-    setIsVideoOn(!isVideoOn)
-    // In real implementation, this would control the video stream
-  }
-
-  const toggleAudio = () => {
-    setIsAudioOn(!isAudioOn)
-    // In real implementation, this would control the audio stream
-  }
-
-  const toggleScreenShare = () => {
-    setIsScreenSharing(!isScreenSharing)
-    // In real implementation, this would start/stop screen sharing
-  }
+  const patientDetails = consultation.patientDetails
 
   return (
-    <div className="h-screen bg-gray-900 text-white overflow-hidden">
-      {/* Header */}
-      <div className="bg-gray-800 border-b border-gray-700 px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-4">
-            <div className="flex items-center space-x-2">
-              <div className="w-3 h-3 bg-green-500 rounded-full animate-pulse"></div>
-              <span className="font-medium">{"Consultation Active"}</span>
+    <div className="p-4 max-w-7xl mx-auto space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border rounded-lg p-3">
+        <div className="flex items-center gap-3">
+          <Badge variant="outline">{consultation.type === "queue" ? "Queue Consult" : "Scheduled"}</Badge>
+          <span className="font-semibold">{consultation.patientName || "Patient"}</span>
+          <span className="text-sm text-muted-foreground">{`Dr. ${doctor?.name || ""}`}</span>
+        </div>
+        <div className="flex items-center gap-3">
+          <Badge variant={callStatus === "connected" ? "default" : "secondary"} className="capitalize">
+            {callStatus}
+          </Badge>
+          <Badge variant="outline" className="flex items-center gap-1">
+            <Clock className="h-3 w-3" />
+            {formatDuration(callDuration)}
+          </Badge>
+        </div>
+      </div>
+
+      {mediaError && (
+        <div className="rounded border border-yellow-300 bg-yellow-50 px-4 py-2 text-xs text-yellow-800">
+          {mediaError}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="relative bg-gray-900 rounded-lg overflow-hidden aspect-video">
+              <video ref={remoteVideoRef} autoPlay playsInline className="w-full h-full object-cover" />
+              {callStatus === "connecting" && (
+                <div className="absolute inset-0 flex items-center justify-center bg-gray-900/75 text-white text-sm">
+                  {`Waiting for ${consultation.patientName || "patient"} to join...`}
+                </div>
+              )}
+              <Badge className="absolute top-3 left-3 bg-green-600 text-white">
+                <User className="w-3 h-3 mr-1" />
+                {consultation.patientName || "Patient"}
+              </Badge>
             </div>
-            <Separator orientation="vertical" className="h-6" />
-            <div className="flex items-center space-x-2">
-              <Clock className="h-4 w-4" />
-              <span className="font-mono">{formatDuration(callDuration)}</span>
-            </div>
-            <Separator orientation="vertical" className="h-6" />
-            <div>
-              <span className="font-medium">{patient.name}</span>
-              <span className="text-gray-400 ml-2">({patient.age} years)</span>
+
+            <div className="relative bg-gray-900 rounded-lg overflow-hidden aspect-video">
+              <video
+                ref={localVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover"
+                style={{ transform: "scaleX(-1)" }}
+              />
+              {!isVideoOn && (
+                <div className="absolute inset-0 flex items-center justify-center bg-gray-800">
+                  <VideoOff className="w-10 h-10 text-gray-400" />
+                </div>
+              )}
+              <Badge className="absolute top-3 left-3 bg-blue-600 text-white">{"You (Doctor)"}</Badge>
             </div>
           </div>
-          <div className="flex items-center space-x-2">
-            <Button variant="ghost" size="sm" onClick={() => setIsFullscreen(!isFullscreen)}>
-              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+
+          <div className="flex justify-center gap-3 bg-white border rounded-lg p-3">
+            <Button variant={isVideoOn ? "outline" : "destructive"} onClick={toggleVideo}>
+              {isVideoOn ? <Video className="h-4 w-4 mr-2" /> : <VideoOff className="h-4 w-4 mr-2" />}
+              {isVideoOn ? "Camera On" : "Camera Off"}
             </Button>
-            <Button variant="ghost" size="sm">
-              <Settings className="h-4 w-4" />
+            <Button variant={isAudioOn ? "outline" : "destructive"} onClick={toggleAudio}>
+              {isAudioOn ? <Mic className="h-4 w-4 mr-2" /> : <MicOff className="h-4 w-4 mr-2" />}
+              {isAudioOn ? "Mic On" : "Muted"}
+            </Button>
+            <Button variant="outline" onClick={toggleScreenShare}>
+              {isScreenSharing ? <ScreenShareOff className="h-4 w-4 mr-2" /> : <ScreenShare className="h-4 w-4 mr-2" />}
+              {isScreenSharing ? "Stop Share" : "Share Screen"}
             </Button>
             <Button variant="destructive" onClick={handleEndCall}>
               <PhoneOff className="h-4 w-4 mr-2" />
@@ -259,326 +559,198 @@ function ConsultationContent() {
             </Button>
           </div>
         </div>
-      </div>
 
-      <div className="flex h-[calc(100vh-80px)]">
-        {/* Main Video Area */}
-        <div className="flex-1 relative bg-black">
-          {/* Patient Video (Main) */}
-          <div className="w-full h-full relative">
-            <video ref={patientVideoRef} className="w-full h-full object-cover" autoPlay muted />
-            <div className="absolute bottom-4 left-4 bg-black/50 px-3 py-1 rounded">
-              <span className="text-sm font-medium">{patient.name}</span>
-            </div>
-            {!isVideoOn && (
-              <div className="absolute inset-0 bg-gray-800 flex items-center justify-center">
-                <div className="text-center">
-                  <CameraOff className="h-16 w-16 mx-auto mb-4 text-gray-400" />
-                  <p className="text-gray-400">{"Patient video is off"}</p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Doctor Video (Picture-in-Picture) */}
-          <div className="absolute top-4 right-4 w-64 h-48 bg-gray-800 rounded-lg overflow-hidden border-2 border-gray-600">
-            <video ref={doctorVideoRef} className="w-full h-full object-cover" autoPlay muted />
-            <div className="absolute bottom-2 left-2 bg-black/50 px-2 py-1 rounded text-xs">{"You"}</div>
-            {!isVideoOn && (
-              <div className="absolute inset-0 bg-gray-700 flex items-center justify-center">
-                <User className="h-8 w-8 text-gray-400" />
-              </div>
-            )}
-          </div>
-
-          {/* Video Controls */}
-          <div className="absolute bottom-6 left-1/2 transform -translate-x-1/2">
-            <div className="flex items-center space-x-4 bg-black/70 px-6 py-3 rounded-full">
-              <Button
-                variant={isAudioOn ? "secondary" : "destructive"}
-                size="sm"
-                onClick={toggleAudio}
-                className="rounded-full w-12 h-12"
-              >
-                {isAudioOn ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
-              </Button>
-              <Button
-                variant={isVideoOn ? "secondary" : "destructive"}
-                size="sm"
-                onClick={toggleVideo}
-                className="rounded-full w-12 h-12"
-              >
-                {isVideoOn ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
-              </Button>
-              <Button
-                variant={isScreenSharing ? "default" : "secondary"}
-                size="sm"
-                onClick={toggleScreenShare}
-                className="rounded-full w-12 h-12"
-              >
-                {isScreenSharing ? <ScreenShareOff className="h-5 w-5" /> : <ScreenShare className="h-5 w-5" />}
-              </Button>
-              <Button variant="destructive" size="sm" onClick={handleEndCall} className="rounded-full w-12 h-12">
-                <PhoneOff className="h-5 w-5" />
-              </Button>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Sidebar */}
-        <div className="w-96 bg-white text-black border-l border-gray-200 flex flex-col">
+        <Card className="flex flex-col">
           <Tabs defaultValue="chat" className="flex-1 flex flex-col">
-            <TabsList className="grid w-full grid-cols-3 bg-gray-100">
-              <TabsTrigger value="chat" className="relative">
-                {"Chat"}
-                {unreadCount > 0 && (
-                  <Badge className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 text-xs">
-                    {unreadCount}
-                  </Badge>
-                )}
-              </TabsTrigger>
-              <TabsTrigger value="patient">{"Patient"}</TabsTrigger>
-              <TabsTrigger value="notes">{"Notes"}</TabsTrigger>
-            </TabsList>
+            <CardHeader className="pb-2">
+              <TabsList className="grid w-full grid-cols-4">
+                <TabsTrigger value="chat">{"Chat"}</TabsTrigger>
+                <TabsTrigger value="patient">{"Patient"}</TabsTrigger>
+                <TabsTrigger value="notes">{"Notes"}</TabsTrigger>
+                <TabsTrigger value="rx">{"Rx"}</TabsTrigger>
+              </TabsList>
+            </CardHeader>
 
-            {/* Chat Tab */}
-            <TabsContent value="chat" className="flex-1 flex flex-col p-0">
-              <div className="flex-1 flex flex-col">
-                <ScrollArea className="flex-1 p-4" ref={chatScrollRef}>
-                  <div className="space-y-4">
-                    {chatMessages.map((message) => (
-                      <div
-                        key={message.id}
-                        className={`flex ${message.sender === "doctor" ? "justify-end" : "justify-start"}`}
-                      >
-                        <div
-                          className={`max-w-[80%] p-3 rounded-lg ${
-                            message.sender === "doctor"
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-gray-100 text-gray-900"
-                          }`}
-                        >
-                          <p className="text-sm">{message.message}</p>
-                          <p className="text-xs opacity-70 mt-1">
-                            {message.timestamp.toLocaleTimeString("en-IN", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </ScrollArea>
-                <div className="p-4 border-t">
-                  <div className="flex space-x-2">
-                    <Input
-                      placeholder="Type a message..."
-                      value={newMessage}
-                      onChange={(e) => setNewMessage(e.target.value)}
-                      onKeyPress={(e) => e.key === "Enter" && handleSendMessage()}
-                      className="flex-1"
-                    />
-                    <Button size="sm" onClick={handleSendMessage}>
-                      <Send className="h-4 w-4" />
-                    </Button>
-                    <Button size="sm" variant="outline">
-                      <Paperclip className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </TabsContent>
-
-            {/* Patient Tab */}
-            <TabsContent value="patient" className="flex-1 p-4 overflow-y-auto">
-              <div className="space-y-6">
-                {/* Patient Info */}
-                <div>
-                  <h3 className="font-semibold text-lg mb-3">{patient.name}</h3>
-                  <div className="space-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">{"Age:"}</span>
-                      <span>{patient.age} years</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">{"Gender:"}</span>
-                      <span>{patient.gender}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">{"Phone:"}</span>
-                      <span>{patient.phone}</span>
-                    </div>
-                    {patient.email && (
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">{"Email:"}</span>
-                        <span className="text-xs">{patient.email}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <Separator />
-
-                {/* Chief Complaint */}
-                <div>
-                  <Label className="font-medium">{"Chief Complaint"}</Label>
-                  <p className="text-sm mt-1 p-3 bg-gray-50 rounded">{patient.reason}</p>
-                </div>
-
-                {/* Symptoms */}
-                {patient.symptoms.length > 0 && (
-                  <div>
-                    <Label className="font-medium">{"Current Symptoms"}</Label>
-                    <div className="flex flex-wrap gap-1 mt-2">
-                      {patient.symptoms.map((symptom, index) => (
-                        <Badge key={index} variant="outline" className="text-xs">
-                          {symptom}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Vital Signs */}
-                <div>
-                  <Label className="font-medium">{"Vital Signs"}</Label>
-                  <div className="grid grid-cols-2 gap-2 mt-2 text-sm">
-                    {patient.vitalSigns.bloodPressure && (
-                      <div className="p-2 bg-gray-50 rounded">
-                        <div className="text-muted-foreground text-xs">{"Blood Pressure"}</div>
-                        <div className="font-medium">{patient.vitalSigns.bloodPressure}</div>
-                      </div>
-                    )}
-                    {patient.vitalSigns.temperature && (
-                      <div className="p-2 bg-gray-50 rounded">
-                        <div className="text-muted-foreground text-xs">{"Temperature"}</div>
-                        <div className="font-medium">{patient.vitalSigns.temperature}</div>
-                      </div>
-                    )}
-                    {patient.vitalSigns.heartRate && (
-                      <div className="p-2 bg-gray-50 rounded">
-                        <div className="text-muted-foreground text-xs">{"Heart Rate"}</div>
-                        <div className="font-medium">{patient.vitalSigns.heartRate}</div>
-                      </div>
-                    )}
-                    {patient.vitalSigns.weight && (
-                      <div className="p-2 bg-gray-50 rounded">
-                        <div className="text-muted-foreground text-xs">{"Weight"}</div>
-                        <div className="font-medium">{patient.vitalSigns.weight}</div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Medical History */}
-                {patient.medicalHistory.length > 0 && (
-                  <div>
-                    <Label className="font-medium">{"Medical History"}</Label>
-                    <ul className="text-sm mt-2 space-y-1">
-                      {patient.medicalHistory.map((condition, index) => (
-                        <li key={index} className="flex items-center gap-2 p-2 bg-gray-50 rounded">
-                          <div className="w-1 h-1 bg-muted-foreground rounded-full"></div>
-                          {condition}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Current Medications */}
-                {patient.currentMedications.length > 0 && (
-                  <div>
-                    <Label className="font-medium">{"Current Medications"}</Label>
-                    <ul className="text-sm mt-2 space-y-1">
-                      {patient.currentMedications.map((medication, index) => (
-                        <li key={index} className="flex items-center gap-2 p-2 bg-blue-50 rounded">
-                          <div className="w-1 h-1 bg-blue-500 rounded-full"></div>
-                          {medication}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Allergies */}
-                {patient.allergies.length > 0 && (
-                  <div>
-                    <Label className="font-medium text-red-600">{"Allergies"}</Label>
-                    <ul className="text-sm mt-2 space-y-1">
-                      {patient.allergies.map((allergy, index) => (
-                        <li key={index} className="flex items-center gap-2 p-2 bg-red-50 rounded text-red-700">
-                          <AlertCircle className="w-3 h-3" />
-                          {allergy}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            </TabsContent>
-
-            {/* Notes Tab */}
-            <TabsContent value="notes" className="flex-1 flex flex-col p-4">
-              <div className="flex-1 flex flex-col">
-                <div className="mb-4">
-                  <Label className="font-medium">{"Add Consultation Note"}</Label>
-                  <div className="space-y-2 mt-2">
-                    <select
-                      value={noteCategory}
-                      onChange={(e) => setNoteCategory(e.target.value as any)}
-                      className="w-full p-2 border rounded text-sm"
+            <CardContent className="flex-1 flex flex-col">
+              <TabsContent value="chat" className="flex-1 flex flex-col space-y-3">
+                <div className="h-72 overflow-y-auto space-y-2 border rounded p-3 bg-muted/20">
+                  {chatMessages.length === 0 && (
+                    <p className="text-xs text-muted-foreground text-center pt-4">{"No messages yet."}</p>
+                  )}
+                  {chatMessages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className={`flex ${msg.sender === "doctor" ? "justify-end" : "justify-start"}`}
                     >
-                      <option value="observation">{"Observation"}</option>
-                      <option value="diagnosis">{"Diagnosis"}</option>
-                      <option value="treatment">{"Treatment"}</option>
-                      <option value="follow-up">{"Follow-up"}</option>
-                    </select>
-                    <Textarea
-                      placeholder="Enter your note..."
-                      value={newNote}
-                      onChange={(e) => setNewNote(e.target.value)}
-                      rows={3}
-                    />
-                    <Button onClick={handleAddNote} size="sm" className="w-full">
-                      {"Add Note"}
-                    </Button>
-                  </div>
-                </div>
-
-                <Separator />
-
-                <ScrollArea className="flex-1 mt-4">
-                  <div className="space-y-3">
-                    {consultationNotes.length === 0 ? (
-                      <div className="text-center py-8 text-muted-foreground">
-                        <FileText className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                        <p className="text-sm">{"No notes added yet"}</p>
+                      <div
+                        className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${
+                          msg.sender === "doctor" ? "bg-primary text-primary-foreground" : "bg-white border"
+                        }`}
+                      >
+                        <p>{msg.message}</p>
+                        <span className="text-[10px] opacity-75">
+                          {new Date(msg.timestamp).toLocaleTimeString("en-IN", {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
                       </div>
-                    ) : (
-                      consultationNotes.map((note) => (
-                        <div key={note.id} className="p-3 border rounded-lg">
-                          <div className="flex items-center justify-between mb-2">
-                            <Badge variant="outline" className="text-xs capitalize">
-                              {note.category}
-                            </Badge>
-                            <span className="text-xs text-muted-foreground">
-                              {note.timestamp.toLocaleTimeString("en-IN", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
-                          </div>
-                          <p className="text-sm">{note.note}</p>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </ScrollArea>
-              </div>
-            </TabsContent>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    value={newMessage}
+                    onChange={(e) => setNewMessage(e.target.value)}
+                    placeholder="Type message..."
+                    onKeyDown={(e) => e.key === "Enter" && handleSendMessage()}
+                  />
+                  <Button size="icon" onClick={handleSendMessage}>
+                    <Send className="h-4 w-4" />
+                  </Button>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="patient" className="space-y-3 text-sm">
+                <div>
+                  <Label className="text-muted-foreground">{"Name"}</Label>
+                  <p className="font-medium">{patientDetails?.name || consultation.patientName || "—"}</p>
+                </div>
+                <div>
+                  <Label className="text-muted-foreground">{"Gender / Blood Group"}</Label>
+                  <p>{`${patientDetails?.gender || "—"} · ${patientDetails?.bloodGroup || "—"}`}</p>
+                </div>
+                <div>
+                  <Label className="text-muted-foreground">{"Allergies"}</Label>
+                  <p>{patientDetails?.allergies?.length ? patientDetails.allergies.join(", ") : "None reported"}</p>
+                </div>
+                <div>
+                  <Label className="text-muted-foreground">{"Medical History"}</Label>
+                  <p>{patientDetails?.history?.length ? patientDetails.history.join(", ") : "None reported"}</p>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="notes" className="space-y-3">
+                <div className="space-y-1">
+                  <Label>{"Category"}</Label>
+                  <select
+                    value={noteCategory}
+                    onChange={(e) => setNoteCategory(e.target.value)}
+                    className="w-full border rounded-md px-3 py-2 text-sm"
+                  >
+                    <option value="observation">Observation</option>
+                    <option value="diagnosis">Diagnosis</option>
+                    <option value="treatment">Treatment</option>
+                    <option value="follow-up">Follow-up</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label>{"Clinical Note"}</Label>
+                  <Textarea
+                    rows={5}
+                    value={noteContent}
+                    onChange={(e) => setNoteContent(e.target.value)}
+                    placeholder="Record observations..."
+                  />
+                </div>
+                {noteStatus && <p className="text-xs text-blue-700">{noteStatus}</p>}
+                <Button className="w-full" onClick={handleSaveNote}>
+                  {"Save Note"}
+                </Button>
+              </TabsContent>
+
+              <TabsContent value="rx" className="space-y-3">
+                <div className="space-y-1">
+                  <Label>{"Diagnosis"}</Label>
+                  <Input
+                    value={diagnosis}
+                    onChange={(e) => setDiagnosis(e.target.value)}
+                    placeholder="e.g., Viral Fever"
+                  />
+                </div>
+                <div className="space-y-2 max-h-48 overflow-y-auto">
+                  {medications.map((med, i) => (
+                    <div key={i} className="border rounded p-2 space-y-1">
+                      <div className="flex gap-1">
+                        <Input
+                          placeholder="Medicine"
+                          value={med.name}
+                          onChange={(e) =>
+                            setMedications((prev) =>
+                              prev.map((m, idx) => (idx === i ? { ...m, name: e.target.value } : m)),
+                            )
+                          }
+                        />
+                        <Input
+                          placeholder="Dosage"
+                          value={med.dosage}
+                          onChange={(e) =>
+                            setMedications((prev) =>
+                              prev.map((m, idx) => (idx === i ? { ...m, dosage: e.target.value } : m)),
+                            )
+                          }
+                        />
+                        {medications.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setMedications((prev) => prev.filter((_, idx) => idx !== i))}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        )}
+                      </div>
+                      <div className="flex gap-1">
+                        <Input
+                          placeholder="Frequency"
+                          value={med.frequency}
+                          onChange={(e) =>
+                            setMedications((prev) =>
+                              prev.map((m, idx) => (idx === i ? { ...m, frequency: e.target.value } : m)),
+                            )
+                          }
+                        />
+                        <Input
+                          placeholder="Duration"
+                          value={med.duration}
+                          onChange={(e) =>
+                            setMedications((prev) =>
+                              prev.map((m, idx) => (idx === i ? { ...m, duration: e.target.value } : m)),
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setMedications((prev) => [
+                      ...prev,
+                      { name: "", dosage: "", frequency: "Twice daily", duration: "5 days", instructions: "After meals" },
+                    ])
+                  }
+                >
+                  <Plus className="h-3 w-3 mr-1" />
+                  {"Add Medicine"}
+                </Button>
+                <Input
+                  placeholder="Instructions / Notes"
+                  value={rxNotes}
+                  onChange={(e) => setRxNotes(e.target.value)}
+                />
+                {rxStatus && <p className="text-xs text-blue-700">{rxStatus}</p>}
+                <Button className="w-full" onClick={handleIssuePrescription}>
+                  {"Issue E-Prescription"}
+                </Button>
+              </TabsContent>
+            </CardContent>
           </Tabs>
-        </div>
+        </Card>
       </div>
     </div>
   )

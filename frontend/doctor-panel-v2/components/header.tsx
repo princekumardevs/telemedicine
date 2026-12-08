@@ -2,10 +2,10 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Bell, Menu, X, Globe, LogOut, User, Settings } from "lucide-react"
+import { Menu, X, Globe, LogOut, User, Settings } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,60 +13,50 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-// import { useAuth } from "@/hooks/use-auth" // uncomment and use your real auth logic
+import { useAuth } from "@/components/auth-context"
+import { useLanguage, LANGUAGE_LABELS, type AppLanguage } from "@/components/language-context"
 
 export function Header() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const pathname = usePathname()
-
-  // TODO: Replace this with your real auth/user context
-  // const { doctor } = useAuth()
-  // For demo, try to read from localStorage:
-  const doctor = typeof window !== "undefined"
-  ? (() => {
-      const item = localStorage.getItem("doctorProfile")
-      if (!item || item === "undefined") return null
-      try {
-        return JSON.parse(item)
-      } catch {
-        return null
-      }
-    })()
-  : null
+  const router = useRouter()
+  const { doctor, logout } = useAuth()
+  const { language, setLanguage, t } = useLanguage()
 
   const navigation = [
-    { name: "Dashboard", href: "/dashboard" },
-    { name: "Queue", href: "/queue" },
-    { name: "Appointments", href: "/appointments" },
-    { name: "Prescriptions", href: "/prescriptions" },
-    { name: "Notes", href: "/notes" },
-    { name: "Profile", href: "/profile" },
-    { name: "Availability", href: "/availability" },
+    { name: t("navDashboard"), href: "/dashboard" },
+    { name: t("navQueue"), href: "/queue" },
+    { name: t("navAppointments"), href: "/appointments" },
+    { name: t("navPrescriptions"), href: "/prescriptions" },
+    { name: t("navNotes"), href: "/notes" },
+    { name: t("navProfile"), href: "/profile" },
+    { name: t("navAvailability"), href: "/availability" },
   ]
 
   const isActive = (href: string) => pathname === href
+
+  const handleSignOut = () => {
+    logout()
+    router.push("/login")
+  }
 
   return (
     <header className="bg-white border-b border-border shadow-sm">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-16">
-          {/* Government Logo and Title */}
-          <div className="flex items-center space-x-4">
-            <div className="flex items-center space-x-2">
-              <div className="w-10 h-10 bg-primary rounded-full flex items-center justify-center">
-                <span className="text-primary-foreground font-bold text-lg">{"🩺"}</span>
-              </div>
-              <div>
-                <h1 className="text-lg font-bold text-primary">{"Sehat Sarathi"}</h1>
-                <p className="text-xs text-muted-foreground">{"Government of India"}</p>
-              </div>
+          <Link href={doctor ? "/dashboard" : "/"} className="flex items-center space-x-2">
+            <div className="w-10 h-10 bg-primary rounded-full flex items-center justify-center">
+              <span className="text-primary-foreground font-bold text-lg">{"🩺"}</span>
             </div>
-          </div>
+            <div>
+              <h1 className="text-lg font-bold text-primary">{t("brandTitle")}</h1>
+              <p className="text-xs text-muted-foreground">{t("brandSubtitle")}</p>
+            </div>
+          </Link>
 
-          {/* Desktop Navigation */}
           <nav className="hidden md:flex space-x-1">
             {navigation.map((item) => (
-              <Link key={item.name} href={item.href}>
+              <Link key={item.href} href={item.href}>
                 <Button variant={isActive(item.href) ? "default" : "ghost"} className="text-sm font-medium">
                   {item.name}
                 </Button>
@@ -74,36 +64,30 @@ export function Header() {
             ))}
           </nav>
 
-          {/* Right side actions */}
           <div className="flex items-center space-x-3">
-            {/* Language Switcher */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="sm" className="hidden sm:flex">
                   <Globe className="h-4 w-4 mr-1" />
-                  {"EN"}
+                  {language.toUpperCase()}
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem>{"English"}</DropdownMenuItem>
-                <DropdownMenuItem>{"हिंदी"}</DropdownMenuItem>
-                <DropdownMenuItem>{"বাংলা"}</DropdownMenuItem>
-                <DropdownMenuItem>{"தமிழ்"}</DropdownMenuItem>
+                {(Object.keys(LANGUAGE_LABELS) as AppLanguage[]).map((code) => (
+                  <DropdownMenuItem key={code} onClick={() => setLanguage(code)}>
+                    {LANGUAGE_LABELS[code]}
+                  </DropdownMenuItem>
+                ))}
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Notifications (show only if logged in) */}
             {doctor && (
-              <Button variant="ghost" size="sm" className="relative">
-                <Bell className="h-4 w-4" />
-                <Badge className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 text-xs">
-                  {"3"}
-                </Badge>
-              </Button>
+              <Badge variant="outline" className="hidden sm:inline-flex capitalize">
+                {doctor.status || "offline"}
+              </Badge>
             )}
 
-            {/* User Menu (only if logged in) */}
-            {doctor && (
+            {doctor ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="sm" className="flex items-center space-x-2">
@@ -111,29 +95,32 @@ export function Header() {
                       <User className="h-4 w-4" />
                     </div>
                     <span className="hidden sm:block text-sm font-medium">
-                      {doctor?.name ? `Dr. ${doctor.name}` : "Doctor"}
+                      {doctor.name ? (doctor.name.startsWith("Dr.") ? doctor.name : `Dr. ${doctor.name}`) : "Doctor"}
                     </span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => router.push("/profile")}>
                     <User className="mr-2 h-4 w-4" />
-                    {"Profile"}
+                    {t("navProfile")}
                   </DropdownMenuItem>
-                  <DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => router.push("/availability")}>
                     <Settings className="mr-2 h-4 w-4" />
-                    {"Settings"}
+                    {t("navAvailability")}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem className="text-destructive">
+                  <DropdownMenuItem onClick={handleSignOut} className="text-destructive">
                     <LogOut className="mr-2 h-4 w-4" />
-                    {"Sign Out"}
+                    {t("signOut")}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            ) : (
+              <Link href="/login">
+                <Button size="sm">{t("doctorLogin")}</Button>
+              </Link>
             )}
 
-            {/* Mobile menu button */}
             <Button
               variant="ghost"
               size="sm"
@@ -145,12 +132,11 @@ export function Header() {
           </div>
         </div>
 
-        {/* Mobile Navigation */}
         {isMobileMenuOpen && (
           <div className="md:hidden border-t border-border py-4">
             <nav className="flex flex-col space-y-2">
               {navigation.map((item) => (
-                <Link key={item.name} href={item.href}>
+                <Link key={item.href} href={item.href}>
                   <Button
                     variant={isActive(item.href) ? "default" : "ghost"}
                     className="w-full justify-start"

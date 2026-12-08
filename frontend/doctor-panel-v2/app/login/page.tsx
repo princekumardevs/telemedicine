@@ -11,8 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Loader2, Phone, Shield } from "lucide-react"
 import { useAuth } from "@/components/auth-context"
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api"
+import { API_URL } from "@/lib/api"
 
 export default function LoginPage() {
   const [step, setStep] = useState<"phone" | "otp">("phone")
@@ -20,7 +19,7 @@ export default function LoginPage() {
   const [otp, setOtp] = useState("")
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState("")
-  const { login } = useAuth()
+  const { setSession } = useAuth()
   const router = useRouter()
 
   // Step 1: Send OTP by calling /auth/doctor/send-otp
@@ -69,11 +68,12 @@ export default function LoginPage() {
     const data = await res.json()
     if (!res.ok) throw new Error(data.error || "OTP verification failed")
 
-    // Save token and doctor info to localStorage
-    localStorage.setItem("authToken", data.token)
-    localStorage.setItem("doctorProfile", JSON.stringify(data.doctor))
+    const doctorProfile = data.user || data.doctor
+    if (!data.token || !doctorProfile) {
+      throw new Error("Invalid response from authentication server")
+    }
 
-    // Redirect to dashboard
+    setSession(data.token, doctorProfile)
     router.push("/dashboard")
   } catch (err: any) {
     setError(err.message || "OTP verification failed")

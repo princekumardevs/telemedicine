@@ -132,9 +132,9 @@ export default function LandingPage() {
                 {"Get Started Today"}
               </Button>
             </Link>
-            <Link href="/help">
+            <Link href="/login">
               <Button variant="outline" size="lg" className="w-full sm:w-auto text-lg px-8 py-3 bg-transparent">
-                {"Learn More"}
+                {"Doctor Login"}
               </Button>
             </Link>
           </div>

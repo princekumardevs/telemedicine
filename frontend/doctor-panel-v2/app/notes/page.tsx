@@ -1,6 +1,7 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect, useCallback } from "react"
+import { ProtectedRoute } from "@/components/protected-route"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -9,407 +10,319 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, Plus, FileText, Save, Edit, Trash2, Calendar, User, Clock, Tag } from "lucide-react"
+import { Search, Save, Trash2, FileText } from "lucide-react"
+import { useAuth } from "@/components/auth-context"
+import { API_URL } from "@/lib/api"
 
-interface ClinicalNote {
-  id: string
+interface ClinicalNoteItem {
+  _id: string
   patientName: string
-  patientId: string
-  date: string
-  type: "consultation" | "follow-up" | "emergency" | "routine"
-  category: "general" | "cardiology" | "diabetes" | "respiratory" | "other"
   title: string
+  category: string
   content: string
-  diagnosis: string
-  treatment: string
-  followUp?: string
   tags: string[]
-  lastModified: string
+  createdAt: string
 }
 
-export default function NotesPage() {
+interface PatientOption {
+  id: string
+  name: string
+}
+
+function NotesContent() {
+  const { token } = useAuth()
   const [activeTab, setActiveTab] = useState("create")
   const [searchTerm, setSearchTerm] = useState("")
-  const [filterType, setFilterType] = useState("all")
-  const [filterCategory, setFilterCategory] = useState("all")
-
-  // Form states
-  const [selectedPatient, setSelectedPatient] = useState("")
-  const [noteType, setNoteType] = useState<ClinicalNote["type"]>("consultation")
-  const [category, setCategory] = useState<ClinicalNote["category"]>("general")
+  const [patientOptions, setPatientOptions] = useState<PatientOption[]>([])
+  const [selectedPatientId, setSelectedPatientId] = useState("")
+  const [manualPatientName, setManualPatientName] = useState("")
+  const [category, setCategory] = useState("observation")
   const [title, setTitle] = useState("")
   const [content, setContent] = useState("")
-  const [diagnosis, setDiagnosis] = useState("")
-  const [treatment, setTreatment] = useState("")
-  const [followUp, setFollowUp] = useState("")
-  const [tags, setTags] = useState<string[]>([])
-  const [newTag, setNewTag] = useState("")
+  const [tagsInput, setTagsInput] = useState("")
+  const [notes, setNotes] = useState<ClinicalNoteItem[]>([])
+  const [saving, setSaving] = useState(false)
+  const [feedback, setFeedback] = useState<string | null>(null)
 
-  const [notes] = useState<ClinicalNote[]>([
-    {
-      id: "N001",
-      patientName: "राज कुमार",
-      patientId: "P001",
-      date: "2024-01-15",
-      type: "consultation",
-      category: "cardiology",
-      title: "Hypertension Follow-up",
-      content:
-        "Patient reports feeling better since starting medication. Blood pressure readings at home have been consistently below 140/90. No side effects reported. Patient is compliant with medication regimen.",
-      diagnosis: "Essential Hypertension - Well controlled",
-      treatment: "Continue current medication. Lifestyle modifications reinforced.",
-      followUp: "2024-02-15",
-      tags: ["hypertension", "medication-review", "stable"],
-      lastModified: "2024-01-15T10:30:00Z",
-    },
-    {
-      id: "N002",
-      patientName: "प्रिया शर्मा",
-      patientId: "P002",
-      date: "2024-01-14",
-      type: "consultation",
-      category: "respiratory",
-      title: "Upper Respiratory Infection",
-      content:
-        "Patient presents with 3-day history of cough, runny nose, and mild fever. No shortness of breath. Throat examination shows mild erythema. Chest clear on auscultation.",
-      diagnosis: "Viral Upper Respiratory Tract Infection",
-      treatment: "Symptomatic treatment with paracetamol. Advised rest and increased fluid intake.",
-      tags: ["viral-infection", "symptomatic-treatment"],
-      lastModified: "2024-01-14T14:20:00Z",
-    },
-    {
-      id: "N003",
-      patientName: "अमित पटेल",
-      patientId: "P003",
-      date: "2024-01-13",
-      type: "follow-up",
-      category: "diabetes",
-      title: "Diabetes Management Review",
-      content:
-        "HbA1c improved from 8.2% to 7.1%. Patient has been following dietary recommendations and taking medication regularly. Weight reduced by 3kg since last visit.",
-      diagnosis: "Type 2 Diabetes Mellitus - Improving control",
-      treatment: "Continue current metformin dose. Dietary counseling reinforced.",
-      followUp: "2024-04-13",
-      tags: ["diabetes", "hba1c-improved", "weight-loss"],
-      lastModified: "2024-01-13T11:45:00Z",
-    },
-  ])
+  const loadData = useCallback(async () => {
+    if (!token) return
+    try {
+      const [notesRes, aptRes] = await Promise.all([
+        fetch(`${API_URL}/notes`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        fetch(`${API_URL}/appointments`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      ])
 
-  const addTag = () => {
-    if (newTag.trim() && !tags.includes(newTag.trim())) {
-      setTags([...tags, newTag.trim()])
-      setNewTag("")
+      if (notesRes.ok) {
+        const data = await notesRes.json()
+        setNotes(data.notes || [])
+      }
+
+      if (aptRes.ok) {
+        const apts = await aptRes.json()
+        const list = Array.isArray(apts) ? apts : apts.appointments || []
+        const seen = new Map<string, PatientOption>()
+        list.forEach((a: any) => {
+          if (a.patient?._id) {
+            seen.set(a.patient._id, {
+              id: a.patient._id,
+              name: a.patient.name || a.patient.phone || "Patient",
+            })
+          }
+        })
+        setPatientOptions(Array.from(seen.values()))
+      }
+    } catch {
+      // ignore
+    }
+  }, [token])
+
+  useEffect(() => {
+    loadData()
+  }, [loadData])
+
+  const handleSaveNote = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!token) return
+    if (!content.trim()) {
+      setFeedback("Note content is required.")
+      return
+    }
+    const chosen = patientOptions.find((p) => p.id === selectedPatientId)
+    const patientName = chosen?.name || manualPatientName.trim() || "Patient"
+
+    setSaving(true)
+    setFeedback(null)
+    try {
+      const res = await fetch(`${API_URL}/notes`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          patientId: chosen?.id || undefined,
+          patientName,
+          title: title.trim(),
+          category,
+          content: content.trim(),
+          tags: tagsInput
+            .split(",")
+            .map((t) => t.trim())
+            .filter(Boolean),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setFeedback(data.error || "Failed to save note.")
+        return
+      }
+      setNotes((prev) => [data.note, ...prev])
+      setTitle("")
+      setContent("")
+      setTagsInput("")
+      setManualPatientName("")
+      setSelectedPatientId("")
+      setFeedback("Consultation note saved.")
+      setActiveTab("history")
+    } catch {
+      setFeedback("Network error while saving note.")
+    } finally {
+      setSaving(false)
     }
   }
 
-  const removeTag = (tagToRemove: string) => {
-    setTags(tags.filter((tag) => tag !== tagToRemove))
+  const handleDeleteNote = async (id: string) => {
+    if (!token) return
+    const res = await fetch(`${API_URL}/notes/${id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (res.ok) {
+      setNotes((prev) => prev.filter((n) => n._id !== id))
+    }
   }
 
-  const saveNote = () => {
-    // Implementation for saving note
-    console.log("Saving note...")
-  }
-
-  const filteredNotes = notes.filter((note) => {
-    const matchesSearch =
+  const filteredNotes = notes.filter(
+    (note) =>
       note.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       note.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      note.content.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      note.tags.some((tag) => tag.toLowerCase().includes(searchTerm.toLowerCase()))
-
-    const matchesType = filterType === "all" || note.type === filterType
-    const matchesCategory = filterCategory === "all" || note.category === filterCategory
-
-    return matchesSearch && matchesType && matchesCategory
-  })
+      note.content.toLowerCase().includes(searchTerm.toLowerCase()),
+  )
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4">
-      <div className="max-w-7xl mx-auto">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">Clinical Notes</h1>
-          <p className="text-gray-600">Create and manage patient consultation notes</p>
-        </div>
+    <div className="p-6 max-w-6xl mx-auto space-y-6">
+      <div>
+        <h1 className="text-3xl font-bold text-primary">{"Clinical Notes"}</h1>
+        <p className="text-muted-foreground mt-1">{"Document patient observations, diagnoses, and treatment plans"}</p>
+      </div>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="create" className="flex items-center gap-2">
-              <Plus className="h-4 w-4" />
-              Create Note
-            </TabsTrigger>
-            <TabsTrigger value="history" className="flex items-center gap-2">
-              <FileText className="h-4 w-4" />
-              Notes History
-            </TabsTrigger>
-          </TabsList>
+      {feedback && (
+        <div className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">{feedback}</div>
+      )}
 
-          <TabsContent value="create" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Edit className="h-5 w-5" />
-                  New Clinical Note
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                {/* Patient and Basic Info */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div>
-                    <Label htmlFor="patient">Select Patient</Label>
-                    <Select value={selectedPatient} onValueChange={setSelectedPatient}>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+        <TabsList>
+          <TabsTrigger value="create">{"New Note"}</TabsTrigger>
+          <TabsTrigger value="history">{`Saved Notes (${notes.length})`}</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="create">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <FileText className="h-5 w-5" />
+                {"Create Clinical Note"}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSaveNote} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>{"Select Appointment Patient (Optional)"}</Label>
+                    <Select value={selectedPatientId} onValueChange={setSelectedPatientId}>
                       <SelectTrigger>
-                        <SelectValue placeholder="Choose patient" />
+                        <SelectValue placeholder="Choose from your patients" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="P001">राज कुमार (P001)</SelectItem>
-                        <SelectItem value="P002">प्रिया शर्मा (P002)</SelectItem>
-                        <SelectItem value="P003">अमित पटेल (P003)</SelectItem>
+                        {patientOptions.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
-                  <div>
-                    <Label htmlFor="type">Note Type</Label>
-                    <Select value={noteType} onValueChange={(value: ClinicalNote["type"]) => setNoteType(value)}>
+                  <div className="space-y-2">
+                    <Label>{"Or Enter Patient Name"}</Label>
+                    <Input
+                      value={manualPatientName}
+                      onChange={(e) => setManualPatientName(e.target.value)}
+                      placeholder="Patient full name"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>{"Category"}</Label>
+                    <Select value={category} onValueChange={setCategory}>
                       <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="consultation">Consultation</SelectItem>
-                        <SelectItem value="follow-up">Follow-up</SelectItem>
-                        <SelectItem value="emergency">Emergency</SelectItem>
-                        <SelectItem value="routine">Routine Check</SelectItem>
+                        <SelectItem value="observation">{"Observation"}</SelectItem>
+                        <SelectItem value="diagnosis">{"Diagnosis"}</SelectItem>
+                        <SelectItem value="treatment">{"Treatment"}</SelectItem>
+                        <SelectItem value="follow-up">{"Follow-up"}</SelectItem>
+                        <SelectItem value="general">{"General"}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
-                  <div>
-                    <Label htmlFor="category">Category</Label>
-                    <Select value={category} onValueChange={(value: ClinicalNote["category"]) => setCategory(value)}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="general">General</SelectItem>
-                        <SelectItem value="cardiology">Cardiology</SelectItem>
-                        <SelectItem value="diabetes">Diabetes</SelectItem>
-                        <SelectItem value="respiratory">Respiratory</SelectItem>
-                        <SelectItem value="other">Other</SelectItem>
-                      </SelectContent>
-                    </Select>
+                  <div className="space-y-2">
+                    <Label>{"Note Title"}</Label>
+                    <Input
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="e.g., Hypertension Follow-up"
+                    />
                   </div>
                 </div>
 
-                {/* Title */}
-                <div>
-                  <Label htmlFor="title">Note Title</Label>
-                  <Input
-                    id="title"
-                    placeholder="Brief title for this consultation..."
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                  />
-                </div>
-
-                {/* Clinical Content */}
-                <div>
-                  <Label htmlFor="content">Clinical Notes</Label>
+                <div className="space-y-2">
+                  <Label>{"Clinical Observations & Plan *"}</Label>
                   <Textarea
-                    id="content"
-                    placeholder="Detailed consultation notes, observations, patient history, examination findings..."
+                    rows={5}
                     value={content}
                     onChange={(e) => setContent(e.target.value)}
-                    className="min-h-[150px]"
+                    placeholder="Enter consultation findings, diagnosis, and follow-up plan..."
+                    required
                   />
                 </div>
 
-                {/* Diagnosis */}
-                <div>
-                  <Label htmlFor="diagnosis">Diagnosis</Label>
-                  <Textarea
-                    id="diagnosis"
-                    placeholder="Primary and secondary diagnosis..."
-                    value={diagnosis}
-                    onChange={(e) => setDiagnosis(e.target.value)}
-                    className="min-h-[80px]"
+                <div className="space-y-2">
+                  <Label>{"Tags (comma-separated)"}</Label>
+                  <Input
+                    value={tagsInput}
+                    onChange={(e) => setTagsInput(e.target.value)}
+                    placeholder="hypertension, follow-up"
                   />
                 </div>
 
-                {/* Treatment Plan */}
-                <div>
-                  <Label htmlFor="treatment">Treatment Plan</Label>
-                  <Textarea
-                    id="treatment"
-                    placeholder="Treatment recommendations, medications, lifestyle changes..."
-                    value={treatment}
-                    onChange={(e) => setTreatment(e.target.value)}
-                    className="min-h-[100px]"
-                  />
-                </div>
+                <Button type="submit" disabled={saving}>
+                  <Save className="mr-2 h-4 w-4" />
+                  {saving ? "Saving..." : "Save Note"}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-                {/* Follow-up */}
-                <div>
-                  <Label htmlFor="followUp">Follow-up Date (Optional)</Label>
-                  <Input type="date" id="followUp" value={followUp} onChange={(e) => setFollowUp(e.target.value)} />
-                </div>
+        <TabsContent value="history" className="space-y-4">
+          <div className="relative">
+            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Search notes..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-10"
+            />
+          </div>
 
-                {/* Tags */}
-                <div>
-                  <Label>Tags</Label>
-                  <div className="flex gap-2 mb-2">
-                    <Input
-                      placeholder="Add tag..."
-                      value={newTag}
-                      onChange={(e) => setNewTag(e.target.value)}
-                      onKeyPress={(e) => e.key === "Enter" && addTag()}
-                    />
-                    <Button onClick={addTag} variant="outline" size="sm">
-                      <Plus className="h-4 w-4" />
+          {filteredNotes.length === 0 ? (
+            <Card>
+              <CardContent className="p-8 text-center text-muted-foreground">{"No clinical notes found."}</CardContent>
+            </Card>
+          ) : (
+            filteredNotes.map((note) => (
+              <Card key={note._id}>
+                <CardContent className="p-6 flex flex-col md:flex-row justify-between gap-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-semibold text-lg">{note.title || note.patientName}</h3>
+                      <Badge variant="outline" className="capitalize">{note.category}</Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {`Patient: ${note.patientName} · ${new Date(note.createdAt).toLocaleString("en-IN")}`}
+                    </p>
+                    <p className="text-sm whitespace-pre-wrap">{note.content}</p>
+                    {note.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {note.tags.map((tag) => (
+                          <Badge key={tag} variant="secondary" className="text-xs">
+                            {tag}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      onClick={() => handleDeleteNote(note._id)}
+                      className="text-red-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {tags.map((tag) => (
-                      <Badge key={tag} variant="secondary" className="cursor-pointer" onClick={() => removeTag(tag)}>
-                        {tag} ×
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Actions */}
-                <div className="flex gap-4 pt-4">
-                  <Button onClick={saveNote} className="bg-blue-600 hover:bg-blue-700">
-                    <Save className="h-4 w-4 mr-2" />
-                    Save Note
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="history" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle>Clinical Notes History</CardTitle>
-                  <div className="flex items-center gap-4">
-                    <Select value={filterType} onValueChange={setFilterType}>
-                      <SelectTrigger className="w-40">
-                        <SelectValue placeholder="Filter by type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All Types</SelectItem>
-                        <SelectItem value="consultation">Consultation</SelectItem>
-                        <SelectItem value="follow-up">Follow-up</SelectItem>
-                        <SelectItem value="emergency">Emergency</SelectItem>
-                        <SelectItem value="routine">Routine</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <Select value={filterCategory} onValueChange={setFilterCategory}>
-                      <SelectTrigger className="w-40">
-                        <SelectValue placeholder="Filter by category" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All Categories</SelectItem>
-                        <SelectItem value="general">General</SelectItem>
-                        <SelectItem value="cardiology">Cardiology</SelectItem>
-                        <SelectItem value="diabetes">Diabetes</SelectItem>
-                        <SelectItem value="respiratory">Respiratory</SelectItem>
-                        <SelectItem value="other">Other</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <div className="relative">
-                      <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                      <Input
-                        placeholder="Search notes..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="pl-10 w-64"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {filteredNotes.map((note) => (
-                    <Card key={note.id} className="p-4">
-                      <div className="flex items-start justify-between">
-                        <div className="space-y-3 flex-1">
-                          <div className="flex items-center gap-4">
-                            <h3 className="font-semibold text-lg">{note.title}</h3>
-                            <Badge
-                              variant={
-                                note.type === "emergency"
-                                  ? "destructive"
-                                  : note.type === "follow-up"
-                                    ? "secondary"
-                                    : "default"
-                              }
-                            >
-                              {note.type}
-                            </Badge>
-                            <Badge variant="outline">{note.category}</Badge>
-                          </div>
-
-                          <div className="flex items-center gap-4 text-sm text-gray-600">
-                            <span className="flex items-center gap-1">
-                              <User className="h-4 w-4" />
-                              {note.patientName} ({note.patientId})
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <Calendar className="h-4 w-4" />
-                              {note.date}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <Clock className="h-4 w-4" />
-                              Modified: {new Date(note.lastModified).toLocaleDateString()}
-                            </span>
-                          </div>
-
-                          <div className="space-y-2">
-                            <p className="text-sm">
-                              <strong>Diagnosis:</strong> {note.diagnosis}
-                            </p>
-                            <p className="text-sm text-gray-700">{note.content.substring(0, 200)}...</p>
-                            <p className="text-sm">
-                              <strong>Treatment:</strong> {note.treatment}
-                            </p>
-                          </div>
-
-                          {note.followUp && (
-                            <p className="text-sm text-blue-600">
-                              <Calendar className="h-4 w-4 inline mr-1" />
-                              Follow-up: {note.followUp}
-                            </p>
-                          )}
-
-                          <div className="flex flex-wrap gap-2">
-                            {note.tags.map((tag) => (
-                              <Badge key={tag} variant="outline" className="text-xs">
-                                <Tag className="h-3 w-3 mr-1" />
-                                {tag}
-                              </Badge>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="flex gap-2">
-                          <Button variant="outline" size="sm">
-                            <Edit className="h-4 w-4" />
-                          </Button>
-                          <Button variant="outline" size="sm">
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    </Card>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </div>
+                </CardContent>
+              </Card>
+            ))
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
+  )
+}
+
+export default function NotesPage() {
+  return (
+    <ProtectedRoute>
+      <NotesContent />
+    </ProtectedRoute>
   )
 }

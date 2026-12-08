@@ -11,8 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Loader2, Shield, User, FileText, MapPin, Phone } from "lucide-react"
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api"
+import { API_URL } from "@/lib/api"
 
 const specializations = [
   "General Medicine",
@@ -164,7 +163,7 @@ export default function RegisterPage() {
     setIsLoading(true)
     try {
       const body = {
-        phone: formData.phone,
+        phone: `+91${formData.phone}`,
         name: formData.name,
         gender: formData.gender,
         dob: formData.dob,
@@ -500,10 +499,7 @@ export default function RegisterPage() {
                     onCheckedChange={(checked) => handleInputChange("acceptTerms", checked as boolean)}
                   />
                   <Label htmlFor="acceptTerms" className="text-sm">
-                    {"I accept the "}
-                    <Link href="/terms" className="text-primary hover:underline">
-                      {"Terms and Conditions"}
-                    </Link>
+                    {"I accept the Terms and Conditions"}
                   </Label>
                 </div>
                 <div className="flex items-center space-x-2">
@@ -513,10 +509,7 @@ export default function RegisterPage() {
                     onCheckedChange={(checked) => handleInputChange("acceptPrivacy", checked as boolean)}
                   />
                   <Label htmlFor="acceptPrivacy" className="text-sm">
-                    {"I accept the "}
-                    <Link href="/privacy" className="text-primary hover:underline">
-                      {"Privacy Policy"}
-                    </Link>
+                    {"I accept the Privacy Policy"}
                   </Label>
                 </div>
               </div>

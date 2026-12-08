@@ -1,31 +1,21 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { Loader2 } from "lucide-react"
-
-import { ReactNode } from "react";
+import { useAuth } from "@/components/auth-context"
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const [loading, setLoading] = useState(true)
-  const [doctor, setDoctor] = useState(null)
+  const { doctor, token, isLoading } = useAuth()
   const router = useRouter()
 
   useEffect(() => {
-    const stored = typeof window !== "undefined" ? localStorage.getItem("doctorProfile") : null
-    if (!stored || stored === "undefined") {
+    if (!isLoading && (!doctor || !token)) {
       router.replace("/login")
-    } else {
-      try {
-        setDoctor(JSON.parse(stored))
-      } catch {
-        router.replace("/login")
-      }
-      setLoading(false)
     }
-  }, [router])
+  }, [isLoading, doctor, token, router])
 
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
@@ -36,7 +26,7 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     )
   }
 
-  if (!doctor) return null
+  if (!doctor || !token) return null
 
   return <>{children}</>
 }

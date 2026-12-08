@@ -4,6 +4,7 @@ import { GeistSans } from "geist/font/sans"
 import { GeistMono } from "geist/font/mono"
 import { Analytics } from "@vercel/analytics/next"
 import { AuthProvider } from "@/components/auth-context"
+import { LanguageProvider } from "@/components/language-context"
 import { Header } from "@/components/header"
 import { Footer } from "@/components/footer"
 import { Suspense } from "react"
@@ -23,13 +24,15 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`font-sans ${GeistSans.variable} ${GeistMono.variable} min-h-screen flex flex-col`}>
-        <AuthProvider>
-          <Suspense fallback={<div>Loading...</div>}>
-            <Header />
-            <main className="flex-1">{children}</main>
-            <Footer />
-          </Suspense>
-        </AuthProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <Suspense fallback={<div>Loading...</div>}>
+              <Header />
+              <main className="flex-1">{children}</main>
+              <Footer />
+            </Suspense>
+          </AuthProvider>
+        </LanguageProvider>
         <Analytics />
       </body>
     </html>
