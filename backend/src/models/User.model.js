@@ -8,6 +8,7 @@ const userSchema = new mongoose.Schema(
     dob: Date,
     email: { type: String, trim: true },
     role: { type: String, enum: ['PATIENT', 'DOCTOR', 'ADMIN'], required: true },
+    active: { type: Boolean, default: true },
   },
   { discriminatorKey: 'role', timestamps: true }
 );

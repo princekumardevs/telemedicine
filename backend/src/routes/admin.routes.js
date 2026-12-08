@@ -5,6 +5,7 @@ import {
   listPatients,
   listAllAppointments,
   getAnalytics,
+  toggleUserActive,
 } from '../controllers/admin.controller.js';
 import auth from '../middleware/auth.js';
 import roleAuth from '../middleware/roleAuth.js';
@@ -18,5 +19,6 @@ adminRoutes.get('/doctors', listDoctors);
 adminRoutes.get('/patients', listPatients);
 adminRoutes.get('/appointments', listAllAppointments);
 adminRoutes.get('/analytics', getAnalytics);
+adminRoutes.patch('/users/:id/status', toggleUserActive);
 
 export default adminRoutes;

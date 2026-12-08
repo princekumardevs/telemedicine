@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { Doctor } from '../models/Doctor.model.js';
 import { Patient } from '../models/Patient.model.js';
+import { User } from '../models/User.model.js';
 import { Appointment } from '../models/Appointment.model.js';
 import { Consultation } from '../models/Consultation.model.js';
 import { Prescription } from '../models/Prescription.model.js';
@@ -145,5 +146,34 @@ export const getAnalytics = async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to load analytics.', details: err.message });
+  }
+};
+
+// Activate or deactivate a user account (DOCTOR / PATIENT)
+export const toggleUserActive = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { active } = req.body || {};
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'Valid user ID is required.' });
+    }
+    if (req.user._id.toString() === id) {
+      return res.status(400).json({ error: 'Admin cannot deactivate their own account.' });
+    }
+
+    const user = await User.findById(id);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+
+    user.active = typeof active === 'boolean' ? active : user.active === false;
+    await user.save();
+
+    res.json({
+      message: user.active ? 'Account activated.' : 'Account deactivated.',
+      userId: user._id,
+      active: user.active,
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update account status.', details: err.message });
   }
 };

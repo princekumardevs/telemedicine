@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import { CscCenter } from '../models/CscCenter.model.js';
 import { haversineKm } from '../utils/geo.js';
 import auth from '../middleware/auth.js';
@@ -148,6 +149,21 @@ router.post('/', auth, roleAuth('ADMIN'), async (req, res) => {
     res.status(201).json({ center });
   } catch (err) {
     res.status(500).json({ error: 'Failed to create CSC center.', details: err.message });
+  }
+});
+
+// DELETE /api/csc/:id (ADMIN)
+router.delete('/:id', auth, roleAuth('ADMIN'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'Invalid CSC ID.' });
+    }
+    const deleted = await CscCenter.findByIdAndDelete(id);
+    if (!deleted) return res.status(404).json({ error: 'CSC center not found.' });
+    res.json({ message: 'CSC center deleted.' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete CSC center.', details: err.message });
   }
 });
 

@@ -103,6 +103,8 @@ test('Express app health check and auth guards respond with expected status code
     ['POST', '/api/notifications/send'],
     ['PATCH', '/api/appointments/abc/reschedule', { datetime: new Date().toISOString() }],
     ['POST', '/api/csc', { name: 'CSC' }],
+    ['DELETE', '/api/csc/abc'],
+    ['PATCH', '/api/admin/users/abc/status', { active: false }],
   ];
 
   for (const [method, route, body] of protectedRoutes) {

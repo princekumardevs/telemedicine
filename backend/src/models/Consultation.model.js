@@ -8,6 +8,7 @@ const chatMessageSchema = new mongoose.Schema({
   type: { type: String, enum: ['text', 'file'], default: 'text' },
   fileName: String,
   fileSize: String,
+  fileData: String,
   timestamp: { type: Date, default: Date.now },
 });
 

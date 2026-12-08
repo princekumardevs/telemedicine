@@ -131,7 +131,7 @@ router.patch('/:appointmentId/consent', authMiddleware, async (req, res) => {
 router.post('/:appointmentId/messages', authMiddleware, async (req, res) => {
   try {
     const { appointmentId } = req.params;
-    const { message, type, fileName, fileSize } = req.body || {};
+    const { message, type, fileName, fileSize, fileData } = req.body || {};
     if (!message) return res.status(400).json({ error: 'Message is required' });
 
     const entry = {
@@ -142,6 +142,7 @@ router.post('/:appointmentId/messages', authMiddleware, async (req, res) => {
       type: type === 'file' ? 'file' : 'text',
       fileName,
       fileSize,
+      fileData,
       timestamp: new Date(),
     };
 

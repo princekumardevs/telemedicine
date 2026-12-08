@@ -88,7 +88,7 @@ export const registerDoctor = async (req, res) => {
 export const searchDoctors = async (req, res) => {
   try {
     const { speciality, name, verified } = req.query;
-    const filter = {};
+    const filter = { active: { $ne: false } };
 
     if (speciality) filter.speciality = new RegExp(speciality, 'i');
     if (name) filter.name = new RegExp(name, 'i');
@@ -103,7 +103,7 @@ export const searchDoctors = async (req, res) => {
 
 export const getAllDoctors = async (req, res) => {
   try {
-    const doctors = await Doctor.find({ verified: true }).select('-__v');
+    const doctors = await Doctor.find({ verified: true, active: { $ne: false } }).select('-__v');
 
     const formattedDoctors = doctors.map((d) => ({
       id: d._id,

@@ -72,6 +72,7 @@ export const suggestedDoctors = async (req, res) => {
     const doctors = await Doctor.find({
       speciality: { $in: Array.from(foundSpecialities) },
       verified: true,
+      active: { $ne: false },
     }).select('-__v');
 
     const formattedDoctors = doctors.map((d) => ({

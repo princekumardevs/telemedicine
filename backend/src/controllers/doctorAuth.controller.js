@@ -15,6 +15,7 @@ export const sendDoctorOtp = async (req, res) => {
     const candidates = getPhoneCandidates(rawPhone);
     const doctor = await Doctor.findOne({ phone: { $in: candidates } });
     if (!doctor) return res.status(404).json({ error: 'Doctor not found' });
+    if (doctor.active === false) return res.status(403).json({ error: 'Doctor account is deactivated.' });
     if (!doctor.verified) return res.status(403).json({ error: 'Doctor not verified by admin.' });
 
     const otp = generateOTP();
@@ -49,6 +50,7 @@ export const verifyDoctorOtp = async (req, res) => {
 
     const doctor = await Doctor.findOne({ phone: { $in: candidates } });
     if (!doctor) return res.status(404).json({ error: 'Doctor not found' });
+    if (doctor.active === false) return res.status(403).json({ error: 'Doctor account is deactivated.' });
     if (!doctor.verified) return res.status(403).json({ error: 'Doctor not verified by admin.' });
 
     if (!process.env.JWT_SECRET) {

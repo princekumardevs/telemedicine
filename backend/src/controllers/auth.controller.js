@@ -56,6 +56,8 @@ export const verifyOtp = async (req, res) => {
       return res.status(403).json({
         error: `This phone number is registered as ${user.role.toLowerCase()}. Please use the appropriate portal.`,
       });
+    } else if (user.active === false) {
+      return res.status(403).json({ error: 'Your account has been deactivated by admin.' });
     }
 
     if (!process.env.JWT_SECRET) {

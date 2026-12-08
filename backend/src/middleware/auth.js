@@ -11,6 +11,9 @@ const authMiddleware = async (req, res, next) => {
     // Optionally exclude sensitive fields
     const user = await User.findById(payload.userId).select('-password');
     if (!user) return res.status(401).json({ error: 'Invalid token user' });
+    if (user.active === false) {
+      return res.status(403).json({ error: 'Account has been deactivated by admin.' });
+    }
 
     req.user = user; // req.user.role is now available
     next();
