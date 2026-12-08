@@ -1,111 +1,60 @@
 # Government Telemedicine Platform (MVP)
 
-This README describes the **Minimum Viable Product (MVP)** for a Government-run Telemedicine Platform. It outlines the project vision, core features, architecture, setup guidelines, and future roadmap.
+This repository implements the **Minimum Viable Product (MVP)** for **Sehat Sarathi**, a Government-run Telemedicine Platform enabling **free, secure, and accessible healthcare consultations** across India.
 
 ---
 
-## 📌 Project Overview
+## Architecture & Applications
 
-The platform enables **free, secure, and accessible telemedicine consultations** between patients and doctors. It is designed for scalability, compliance, and simplicity to serve as a national-level healthcare solution.
-
-### 🎯 Goals
-
-* Provide accessible healthcare without financial barriers (no payments).
-* Enable secure 1:1 video consultations between doctors and patients. 
-* Maintain patient records (basic EHR, prescriptions, notes).
-* Ensure government-level compliance and data privacy.
-* Support admin oversight for managing doctors, patients, and system usage.
-* Offer **multilingual support** covering India’s official languages for inclusivity.
+- **[backend/](file:///d:/Projects/telemedicine/backend)** — Express 5 + Mongoose + Socket.IO server (`PORT=3001`) handling OTP authentication, role-based access control (`PATIENT`, `DOCTOR`, `ADMIN`), symptom-to-speciality recommendations, appointments, live consultation queues, WebRTC signaling & chat, e-prescriptions, clinical notes, medical records, notifications, CSC locator, and admin analytics.
+- **[frontend/patient-app/](file:///d:/Projects/telemedicine/frontend/patient-app)** — Next.js 14 Patient Portal (`PORT=3000`): OTP login, profile management, symptom checker, doctor search, appointment booking & rescheduling, real-time waiting room queue, 1:1 WebRTC video/chat consultation with consent prompt, medical report uploads, PDF e-prescriptions, geolocation CSC finder, notifications, and multilingual UI (`en`, `hi`, `bn`, `ta`, `te`, `mr`).
+- **[frontend/doctor-panel-v2/](file:///d:/Projects/telemedicine/frontend/doctor-panel-v2)** — Next.js 14 Doctor Portal (`PORT=3002`): doctor registration & OTP login, dashboard, live queue admission, appointment management, availability & status controls, 1:1 WebRTC video/screen-share/chat consultation with in-call patient records viewer, clinical notes, PDF e-prescriptions, notifications, and multilingual UI.
+- **[frontend/admin-panel/](file:///d:/Projects/telemedicine/frontend/admin-panel)** — Lightweight Node-served Admin Oversight Portal (`PORT=3003`): Admin OTP login, platform KPIs & system health, doctor license verification/revocation, and patient/appointment tables.
 
 ---
 
-## 🚀 Core MVP Features
+## Local Setup & Running
 
-### 👩‍⚕️ Patient Side
+### 1. Backend
+```bash
+cd backend
+cp .env.example .env
+# Edit .env with your MONGODB_URI and JWT_SECRET (Twilio is optional in development; OTPs log to console)
+npm install
+npm run seed:admin   # Seeds default Admin (+919999999999)
+npm run dev          # Starts API + Socket.IO on http://localhost:3001
+```
 
-* **User Registration & Login** (phone + OTP) -> DONE✅
-* **Profile Management (basic)** — demographics and contact info -> DONE✅
-* **Symptom Check** (simple form-based Q\&A) -> not fully
-* **Suggested Doctors / Specialities** based on entered symptoms (rule-based mapping)
-* **Doctor Search** (by name, speciality, availability)
-* **Appointment Booking & Scheduling** (select doctor, time slot, reminders)
-* **Queue & Waiting Room** (virtual waiting before doctor joins)
-* **1:1 Video/Audio Call** (via WebRTC with STUN/TURN)
-* **Basic Text Chat** during video consultation
-* **Upload Medical Reports** (PDF, images)
-* **Download/View E-Prescriptions** (doctor-issued)
-* **Nearest CSC Centre Finder** (for patients with internet/smartphone issues)
-* **Multilingual User Interface** — support for India’s major languages, gradually covering all 22 official languages
+### 2. Frontend Portals (separate terminals)
+```bash
+# Patient App (http://localhost:3000)
+cd frontend/patient-app
+npm install
+npm run dev
 
-### 👨‍⚕️ Doctor Side
+# Doctor Panel v2 (http://localhost:3002)
+cd frontend/doctor-panel-v2
+npm install
+npx next dev -p 3002
 
-* **Doctor Dashboard** (appointments, patient queue) 
-* **Set Availability** (consultation time slots)
-* **1:1 Video/Audio Call** with patients
-* **Write & Share E-Prescriptions** (auto-PDF, stored in EHR)
-* **Consultation Notes** (diagnosis, treatment stored in EHR)
+# Admin Panel (http://localhost:3003)
+cd frontend/admin-panel
+npm start
+```
 
-### 📊 Admin Side
+### 3. Verification & Tests
+```bash
+# Backend unit & route guard tests
+cd backend && npm test
 
-* **Admin Dashboard** (manage doctors, patients, appointments)
-* **Analytics (basic)** — number of calls, active doctors, patient usage
-* **System Monitoring (basic)** — server health, call success rates
-
-### 🔐 Security & Compliance
-
-* **Encrypted Communication** (TLS for APIs, DTLS-SRTP for calls)
-* **Role-Based Access Control (RBAC)** — patient, doctor, admin
-* **Consent Prompt** before call starts (recordings optional in future)
-* **Basic EHR Security** (encrypted storage of prescriptions & notes)
-
----
-## 📊 MVP Roadmap
-
-### Phase 1 — MVP (Core)
-
-* ✅ Authentication & Profiles
-* ✅ Symptom Check + Suggested Doctors
-* ✅ Appointment Scheduling
-* ✅ Secure 1:1 Video/Audio Calls
-* ✅ Basic Chat & File Upload
-* ✅ E-Prescriptions
-* ✅ Nearest CSC Finder
-* ✅ Multilingual User Interface (major Indian languages)
-* ✅ Admin Dashboard (basic)
-
-### Phase 2 — Post-MVP
-
-* 🔜 Labs & Pharmacy integration
-* 🔜 Advanced EHR (full medical history, audit logs)
-* 🔜 Call Recording & Transcription
-* 🔜 Expand Multilingual Support (all 22 official languages + regional dialects)
-* 🔜 AI-based triage / advanced symptom checker
-* 🔜 Insurance & referral modules (if needed)
+# Frontend TypeScript & production build checks
+cd frontend/patient-app && npx tsc --noEmit && npm run build
+cd frontend/doctor-panel-v2 && npx tsc --noEmit && npm run build
+```
 
 ---
 
-## 🔒 Compliance Considerations
+## Compliance & Roadmap Notes
 
-* Store data in **government-approved data centers**.
-* Encrypt all sensitive patient/doctor data (at rest + in transit).
-* Keep **audit logs** of all access and modifications.
-* Define **data retention & deletion policies**.
-* Ensure adherence to **HIPAA/GDPR or regional equivalents**.
-
----
-
-## 📈 Monitoring MVP Success
-
-* **Active Users** — number of patients/doctors using platform.
-* **Call Success Rate** — % of successful video calls (vs failed).
-* **System Uptime** — ensure high availability.
-* **Usage Metrics** — consultations per doctor, avg. call duration.
-* **Feedback Collection** — from patients & doctors.
-
----
-
-## 📢 Conclusion
-
-This MVP focuses on **core healthcare delivery**: profile management, symptom check, guided doctor suggestions, scheduling, secure 1:1 video consultations, e-prescriptions, CSC access, and **multilingual support for India’s diverse population** — all **free of cost**, as expected in a government platform. Future iterations will add integrations, advanced EHR, and AI support.
-
----
+- Zero patient fees; designed for deployment in government-approved data centers with TLS/DTLS-SRTP encryption, RBAC, and pre-consultation consent prompts.
+- **Post-MVP Roadmap**: Labs & pharmacy integration, TURN server provisioning for strict NAT traversal, full audit logging, and AI-assisted triage.
